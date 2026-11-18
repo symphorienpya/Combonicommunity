@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172d52">
+  <title>Admin dashboard — Comboni Connect</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/site.js" defer></script>
+  <script>window.DASHBOARD = { role: 'admin', user: <%- JSON.stringify(user).replace(/</g, '\\u003c') %> };</script>
+  <script src="/dashboard.js" defer></script>
+</head>
+<body class="dashboard-page">
+  <header class="site-header dashboard-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 8v2H4V8l12-5Zm-8 9h3v11H8V12Zm6 0h4v11h-4V12Zm7 0h3v11h-3V12ZM5 25h22v3H5v-3Z"/></svg></span>
+        <span class="brand-copy"><strong>comboni<span>connect</span></strong><small>ADMINISTRATION</small></span>
+      </a>
+      <div class="header-actions">
+        <a class="button button-quiet button-small" href="/">View opportunity board <span aria-hidden="true">↗</span></a>
+        <button class="button button-outline button-small" data-logout>Sign out</button>
+      </div>
+    </div>
+  </header>
+  <main class="dashboard-layout" data-dashboard="admin">
+    <aside class="dashboard-sidebar">
+      <div class="dashboard-profile"><span class="avatar"><%= (user.full_name || user.email || 'A').charAt(0).toUpperCase() %></span><span><strong><%= user.full_name || 'Platform administrator' %></strong><small>Administrator</small></span></div>
+      <nav class="dashboard-nav" aria-label="Admin dashboard">
+        <a class="selected" href="#overview">Overview</a><a href="#donors">Donor accounts</a><a href="#applications">Applications</a><a href="#opportunities">Opportunities</a>
+      </nav>
+      <div class="sidebar-note"><span class="live-dot"></span> Platform operations</div>
+    </aside>
+    <section class="dashboard-main">
+      <div class="dashboard-heading" id="overview">
+        <div><div class="eyebrow eyebrow-dark"><span class="eyebrow-dash"></span> COMBONI CONNECT · ADMIN</div><h1>Good to see you, <span><%= (user.full_name || 'Admin').split(' ')[0] %>.</span></h1><p>Manage donor access, review applications and keep opportunities moving.</p></div>
+        <span class="dashboard-date" data-today></span>
+      </div>
+      <div class="dashboard-stat-grid">
+        <article class="dashboard-stat"><span>Published opportunities</span><strong data-stat="opportunities">—</strong><small>Across the network</small></article>
+        <article class="dashboard-stat"><span>Applications to review</span><strong data-stat="pending">—</strong><small>Waiting for a decision</small></article>
+        <article class="dashboard-stat"><span>Community interest</span><strong data-stat="interests">—</strong><small>People ready to connect</small></article>
+      </div>
+      <section class="dashboard-panel" id="donors">
+        <div class="panel-heading"><div><div class="eyebrow eyebrow-dark">ACCOUNT MANAGEMENT</div><h2>Create a donor account</h2><p>Donors receive a temporary password and must change it when they first sign in.</p></div></div>
+        <form class="dashboard-form" data-form="donor">
+          <label class="form-field"><span>Donor full name</span><input name="fullName" autocomplete="name" required></label>
+          <label class="form-field"><span>Organization</span><input name="organization" required></label>
+          <label class="form-field"><span>Email address</span><input name="email" type="email" autocomplete="email" required></label>
+          <label class="form-field"><span>Country</span><select name="country" required><option value="">Select a country</option><% ['Brazil','Central African Republic','Chad','Congo','DR Congo','Democratic Republic of the Congo','Ecuador','Egypt','Eritrea','Ethiopia','Kenya','Lebanon','Malawi','Mozambique','Not in source','Peru','South Africa','South Sudan','Sudan','Togo','Uganda','Zambia'].forEach(country => { %><option value="<%= country %>"><%= country %></option><% }) %></select></label>
+          <button class="button button-primary" type="submit">Create donor account <span aria-hidden="true">↗</span></button>
+          <div class="form-notice" data-form-notice hidden></div>
+        </form>
+        <div class="donor-created-list" data-created-donors></div>
+      </section>
+      <section class="dashboard-panel" id="applications">
+        <div class="panel-heading"><div><div class="eyebrow eyebrow-dark">COMMUNITY REVIEW</div><h2>Applications</h2><p>Review applications and update each applicant’s status.</p></div><span class="panel-count" data-count="applications">0</span></div>
+        <div class="dashboard-list" data-list="applications"><p class="dashboard-loading">Loading applications…</p></div>
+      </section>
+      <section class="dashboard-panel" id="opportunities">
+        <div class="panel-heading"><div><div class="eyebrow eyebrow-dark">PLATFORM ACTIVITY</div><h2>All opportunities</h2><p>Manage all published, draft and closed offers.</p></div><span class="panel-count" data-count="opportunities">0</span></div>
+        <div class="dashboard-list" data-list="opportunities"><p class="dashboard-loading">Loading opportunities…</p></div>
+      </section>
+      <footer class="dashboard-footer"><a href="/">← Back to the opportunity board</a><span>Comboni Connect · Administration</span></footer>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

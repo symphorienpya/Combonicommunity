@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172d52">
+  <title>My dashboard — Comboni Connect</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/site.js" defer></script>
+  <script>window.DASHBOARD = { role: 'user', user: <%- JSON.stringify(user).replace(/</g, '\\u003c') %> };</script>
+  <script src="/dashboard.js" defer></script>
+</head>
+<body class="dashboard-page">
+  <header class="site-header dashboard-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 8v2H4V8l12-5Zm-8 9h3v11H8V12Zm6 0h4v11h-4V12Zm7 0h3v11h-3V12ZM5 25h22v3H5v-3Z"/></svg></span>
+        <span class="brand-copy"><strong>comboni<span>connect</span></strong><small>COMMUNITY PORTAL</small></span>
+      </a>
+      <div class="header-actions">
+        <a class="button button-quiet button-small" href="/">Explore opportunities <span aria-hidden="true">↗</span></a>
+        <button class="button button-outline button-small" data-logout>Sign out</button>
+      </div>
+    </div>
+  </header>
+  <main class="dashboard-layout" data-dashboard="user">
+    <aside class="dashboard-sidebar">
+      <div class="dashboard-profile"><span class="avatar"><%= (user.full_name || user.email || 'U').charAt(0).toUpperCase() %></span><span><strong><%= user.full_name || user.email %></strong><small>Community member</small></span></div>
+      <nav class="dashboard-nav" aria-label="My dashboard"><a class="selected" href="#overview">Overview</a><a href="#applications">My applications</a><a href="#interests">Saved interest</a><a href="/">Find opportunities</a></nav>
+      <div class="sidebar-note"><span class="live-dot"></span> Your next step starts here</div>
+    </aside>
+    <section class="dashboard-main">
+      <div class="dashboard-heading" id="overview">
+        <div><div class="eyebrow eyebrow-dark"><span class="eyebrow-dash"></span> YOUR COMBONI CONNECT</div><h1>Welcome, <span><%= (user.full_name || 'friend').split(' ')[0] %>.</span></h1><p>Keep track of your applications and the opportunities you want to follow.</p></div>
+        <span class="dashboard-date" data-today></span>
+      </div>
+      <div class="dashboard-stat-grid">
+        <article class="dashboard-stat"><span>Applications</span><strong data-stat="applications">—</strong><small>Submitted opportunities</small></article>
+        <article class="dashboard-stat"><span>Under review</span><strong data-stat="pending">—</strong><small>Awaiting an admin decision</small></article>
+        <article class="dashboard-stat"><span>Following</span><strong data-stat="interests">—</strong><small>Opportunities you’re interested in</small></article>
+      </div>
+      <section class="dashboard-panel" id="applications">
+        <div class="panel-heading"><div><div class="eyebrow eyebrow-dark">YOUR NEXT STEP</div><h2>My applications</h2><p>Follow each application from submission through its decision.</p></div><a class="button button-primary button-small" href="/#opportunities">Find opportunities ↗</a></div>
+        <div class="dashboard-list" data-list="applications"><p class="dashboard-loading">Loading your applications…</p></div>
+      </section>
+      <section class="dashboard-panel" id="interests">
+        <div class="panel-heading"><div><div class="eyebrow eyebrow-dark">KEEP AN EYE ON IT</div><h2>Opportunities I’m following</h2><p>Your expressions of interest, all in one place.</p></div><span class="panel-count" data-count="interests">0</span></div>
+        <div class="dashboard-list" data-list="interests"><p class="dashboard-loading">Loading your interests…</p></div>
+      </section>
+      <footer class="dashboard-footer"><a href="/">← Explore the opportunity board</a><span>Comboni Connect · Community portal</span></footer>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

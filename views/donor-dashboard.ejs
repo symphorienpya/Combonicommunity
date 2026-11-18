@@ -1,0 +1,74 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172d52">
+  <title>Donor dashboard — Comboni Connect</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/site.js" defer></script>
+  <script>window.DASHBOARD = { role: 'donor', user: <%- JSON.stringify(user).replace(/</g, '\\u003c') %> };</script>
+  <script src="/dashboard.js" defer></script>
+</head>
+<body class="dashboard-page">
+  <header class="site-header dashboard-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 8v2H4V8l12-5Zm-8 9h3v11H8V12Zm6 0h4v11h-4V12Zm7 0h3v11h-3V12ZM5 25h22v3H5v-3Z"/></svg></span>
+        <span class="brand-copy"><strong>comboni<span>connect</span></strong><small>DONOR PORTAL</small></span>
+      </a>
+      <div class="header-actions">
+        <a class="button button-quiet button-small" href="/">View opportunity board <span aria-hidden="true">↗</span></a>
+        <button class="button button-outline button-small" data-logout>Sign out</button>
+      </div>
+    </div>
+  </header>
+  <main class="dashboard-layout" data-dashboard="donor">
+    <aside class="dashboard-sidebar">
+      <div class="dashboard-profile"><span class="avatar"><%= (user.full_name || user.email || 'D').charAt(0).toUpperCase() %></span><span><strong><%= user.full_name || user.email %></strong><small>Donor partner</small></span></div>
+      <nav class="dashboard-nav" aria-label="Donor dashboard"><a class="selected" href="#overview">Overview</a><a href="#publish">Publish opportunity</a><a href="#applications">Applicants</a><a href="#opportunities">My opportunities</a></nav>
+      <div class="sidebar-note"><span class="live-dot"></span> Your impact, together</div>
+    </aside>
+    <section class="dashboard-main">
+      <div class="dashboard-heading" id="overview">
+        <div><div class="eyebrow eyebrow-dark"><span class="eyebrow-dash"></span> YOUR DONOR WORKSPACE</div><h1>Welcome, <span><%= (user.full_name || 'partner').split(' ')[0] %>.</span></h1><p>Share opportunities and follow the people ready to make them happen.</p></div>
+        <span class="dashboard-date" data-today></span>
+      </div>
+      <div class="dashboard-stat-grid">
+        <article class="dashboard-stat"><span>Your opportunities</span><strong data-stat="opportunities">—</strong><small>Published and managed by you</small></article>
+        <article class="dashboard-stat"><span>Applicants</span><strong data-stat="applications">—</strong><small>People who applied</small></article>
+        <article class="dashboard-stat"><span>Expressions of interest</span><strong data-stat="interests">—</strong><small>Community members following along</small></article>
+      </div>
+      <section class="dashboard-panel" id="publish">
+        <div class="panel-heading"><div><div class="eyebrow eyebrow-dark">INVITE THE COMMUNITY</div><h2>Publish an opportunity</h2><p>Your opportunity will appear on the public board as soon as it is published.</p></div></div>
+        <form class="dashboard-form" data-form="opportunity">
+          <label class="form-field"><span>Opportunity title</span><input name="title" placeholder="What are you offering?" required></label>
+          <label class="form-field"><span>Organization</span><input name="organization" placeholder="Your organization" required></label>
+          <label class="form-field"><span>Country</span><select name="country" required><option value="">Select a country</option><% ['Brazil','Central African Republic','Chad','Congo','DR Congo','Democratic Republic of the Congo','Ecuador','Egypt','Eritrea','Ethiopia','Kenya','Lebanon','Malawi','Mozambique','Not in source','Peru','South Africa','South Sudan','Sudan','Togo','Uganda','Zambia'].forEach(country => { %><option value="<%= country %>"><%= country %></option><% }) %></select></label>
+          <label class="form-field"><span>Cause</span><select name="category" required><option>Education</option><option>Development</option><option>Pastoral</option><option>Charity</option><option>Emergency</option></select></label>
+          <label class="form-field"><span>Opportunity type</span><select name="type" required><option>Grant</option><option>Project</option><option>Partnership</option><option>Fellowship</option><option>Emergency</option></select></label>
+          <label class="form-field"><span>Funding amount</span><input name="amount" placeholder="e.g. $25,000"></label>
+          <label class="form-field"><span>Application deadline</span><input name="deadline" type="date"></label>
+          <label class="form-field full"><span>Opportunity details</span><textarea name="description" placeholder="Who can apply, what the support includes, and how to get involved…" required></textarea></label>
+          <button class="button button-primary" type="submit">Publish opportunity <span aria-hidden="true">↗</span></button>
+          <div class="form-notice" data-form-notice hidden></div>
+        </form>
+      </section>
+      <section class="dashboard-panel" id="applications">
+        <div class="panel-heading"><div><div class="eyebrow eyebrow-dark">COMMUNITY CONNECTIONS</div><h2>Applicants & interest</h2><p>See who is ready to connect with your opportunities.</p></div><span class="panel-count" data-count="applications">0</span></div>
+        <div class="dashboard-list" data-list="applications"><p class="dashboard-loading">Loading applicants…</p></div>
+      </section>
+      <section class="dashboard-panel" id="opportunities">
+        <div class="panel-heading"><div><div class="eyebrow eyebrow-dark">YOUR OPPORTUNITY BOARD</div><h2>My opportunities</h2><p>Manage what is open to the community.</p></div><span class="panel-count" data-count="opportunities">0</span></div>
+        <div class="dashboard-list" data-list="opportunities"><p class="dashboard-loading">Loading opportunities…</p></div>
+      </section>
+      <footer class="dashboard-footer"><a href="/">← Back to the opportunity board</a><span>Comboni Connect · Donor portal</span></footer>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

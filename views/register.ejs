@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172d52">
+  <meta name="description" content="Create a free Comboni Connect community account.">
+  <title>Create your account — Comboni Connect</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/site.js" defer></script>
+  <script>window.AUTH_PAGE = { configured: <%= supabaseConfigured %>, forcePasswordChange: false, user: null };</script>
+  <script src="/auth.js" defer></script>
+</head>
+<body class="auth-page" data-auth-page="register">
+  <header class="auth-header">
+    <a class="brand auth-brand" href="/" aria-label="Comboni Connect home">
+      <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 8v2H4V8l12-5Zm-8 9h3v11H8V12Zm6 0h4v11h-4V12Zm7 0h3v11h-3V12ZM5 25h22v3H5v-3Z"/></svg></span>
+      <span class="brand-copy"><strong>comboni<span>connect</span></strong><small>MISSIONARIES · OPPORTUNITY NETWORK</small></span>
+    </a>
+    <a class="auth-back-link" href="/">← Back to opportunities</a>
+  </header>
+  <main class="auth-main auth-register">
+    <section class="auth-story">
+      <div class="auth-story-content">
+        <div class="eyebrow"><span class="live-dot"></span> THERE’S A PLACE FOR YOU HERE</div>
+        <h1>Your next step<br>starts <span>together.</span></h1>
+        <p>Join a growing community connecting local ideas with the people and opportunities that help them thrive.</p>
+        <div class="auth-benefits">
+          <div><span>01</span><p><strong>Find your fit</strong><small>Explore opportunities by cause and country.</small></p></div>
+          <div><span>02</span><p><strong>Apply with confidence</strong><small>Share your interest and follow your progress.</small></p></div>
+          <div><span>03</span><p><strong>Grow your impact</strong><small>Stay connected as your application moves forward.</small></p></div>
+        </div>
+      </div>
+      <div class="auth-story-orbit"><span class="auth-story-sun"></span><span class="auth-story-star">✳</span><span class="auth-story-caption">COMBONI CONNECT</span></div>
+      <div class="auth-story-footer">A network for good, growing together.</div>
+    </section>
+    <section class="auth-panel-wrap">
+      <div class="auth-panel">
+        <a class="auth-mobile-brand brand" href="/">
+          <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 8v2H4V8l12-5Zm-8 9h3v11H8V12Zm6 0h4v11h-4V12Zm7 0h3v11h-3V12ZM5 25h22v3H5v-3Z"/></svg></span>
+          <span class="brand-copy"><strong>comboni<span>connect</span></strong><small>MISSIONARIES · OPPORTUNITY NETWORK</small></span>
+        </a>
+        <div class="auth-panel-heading">
+          <div class="eyebrow eyebrow-dark">START SOMETHING GOOD</div>
+          <h2>Create your account.</h2>
+          <p>A few details to get your community account started.</p>
+        </div>
+        <% if (!supabaseConfigured) { %>
+          <div class="auth-alert" role="status">Registration is temporarily unavailable because this app is not connected to Supabase yet.</div>
+        <% } %>
+        <div class="auth-alert" data-auth-message role="status" hidden></div>
+        <a class="auth-success-link" data-signin-after-register href="/login" hidden>Continue to sign in <span aria-hidden="true">↗</span></a>
+        <form class="auth-form" data-form="register" novalidate>
+          <label class="auth-field"><span>Full name</span><input name="fullName" autocomplete="name" placeholder="Your name" required></label>
+          <label class="auth-field"><span>Country</span><select name="country" required><option value="">Select your country</option><% ['Brazil','Central African Republic','Chad','Congo','DR Congo','Democratic Republic of the Congo','Ecuador','Egypt','Eritrea','Ethiopia','Kenya','Lebanon','Malawi','Mozambique','Not in source','Peru','South Africa','South Sudan','Sudan','Togo','Uganda','Zambia'].forEach(country => { %><option value="<%= country %>"><%= country %></option><% }) %></select></label>
+          <label class="auth-field"><span>Email address</span><input name="email" type="email" autocomplete="email" placeholder="you@example.org" required></label>
+          <label class="auth-field"><span>Password <small>At least 8 characters</small></span><span class="password-control"><input name="password" type="password" autocomplete="new-password" placeholder="Create a password" minlength="8" required><button type="button" class="password-toggle" data-toggle-password aria-label="Show password">Show</button></span></label>
+          <label class="auth-field"><span>Confirm password</span><span class="password-control"><input name="confirmPassword" type="password" autocomplete="new-password" placeholder="Type your password again" minlength="8" required><button type="button" class="password-toggle" data-toggle-password aria-label="Show password">Show</button></span></label>
+          <p class="auth-role-note"><span>✳</span> Community accounts are for people applying to opportunities. Donor accounts are created by the platform administrator.</p>
+          <button class="button button-primary auth-submit" type="submit" <%= supabaseConfigured ? '' : 'disabled' %>><span data-submit-label>Create my account</span><span aria-hidden="true">↗</span></button>
+        </form>
+        <div class="auth-switch"><span>Already have an account?</span> <a href="/login">Sign in</a></div>
+        <div class="auth-privacy"><span>◆</span> Your account is private and protected.</div>
+      </div>
+      <footer class="auth-footer"><a href="/">Comboni Connect</a><span>Care · Community · Opportunity</span><span>© <%= new Date().getFullYear() %></span></footer>
+    </section>
+  </main>
+</body>
+</html>

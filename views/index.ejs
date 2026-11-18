@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172d52">
+  <meta name="description" content="Discover funding, fellowships and community opportunities with the Comboni Missionaries.">
+  <title>Comboni Connect — Funding that brings us together</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/site.js" defer></script>
+  <script>window.COMBONI = { opportunities: <%- JSON.stringify(opportunities).replace(/</g, '\\u003c') %>, countries: <%- JSON.stringify(countries) %>, user: <%- JSON.stringify(user).replace(/</g, '\\u003c') %>, configured: <%= supabaseConfigured %> };</script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="Comboni Connect home">
+        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 8v2H4V8l12-5Zm-8 9h3v11H8V12Zm6 0h4v11h-4V12Zm7 0h3v11h-3V12ZM5 25h22v3H5v-3Z"/></svg></span>
+        <span class="brand-copy"><strong>comboni<span>connect</span></strong><small>MISSIONARIES · OPPORTUNITY NETWORK</small></span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a class="nav-link active" href="#opportunities">Explore opportunities</a>
+        <a class="nav-link" href="#how-it-works">How it works</a>
+        <a class="nav-link" href="#mission">Our mission</a>
+      </nav>
+      <div class="header-actions">
+        <% if (user) { %>
+          <a class="user-chip" href="/dashboard"><span class="avatar"><%= (user.full_name || user.email || 'U').charAt(0).toUpperCase() %></span><span><%= user.full_name || user.email %></span><span class="role-badge"><%= user.role %></span></a>
+          <button class="button button-outline button-small" id="logout-button">Sign out</button>
+        <% } else { %>
+          <a class="button button-quiet" href="/login">Sign in</a>
+          <a class="button button-primary button-small" href="/register">Create an account <span aria-hidden="true">↗</span></a>
+        <% } %>
+        <button class="mobile-menu" aria-label="Open menu" aria-expanded="false"><span></span><span></span></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="mission">
+      <div class="hero-glow"></div>
+      <div class="hero-grid">
+        <div class="hero-content">
+          <div class="eyebrow"><span class="live-dot"></span> Comboni Missionaries · faith in action</div>
+          <h1>Good ideas deserve<br>the chance to <span>grow.</span></h1>
+          <p class="hero-description">Inspired by the Comboni missionary spirit, we bring donors and local changemakers together to serve communities with dignity, solidarity, and hope.</p>
+          <div class="hero-buttons">
+            <a class="button button-primary button-large" href="#opportunities">Explore opportunities <span aria-hidden="true">↗</span></a>
+            <a class="button button-hero-ghost" href="#how-it-works"><span class="play-icon">▶</span> Find out how it works</a>
+          </div>
+          <div class="hero-proof">
+            <div class="avatar-stack" aria-hidden="true"><span>J</span><span>A</span><span>M</span><span>+</span></div>
+            <div><strong>Faith in action.</strong><small>Dignity · solidarity · hope.</small></div>
+          </div>
+        </div>
+        <div class="hero-art" aria-label="Community members joining together">
+          <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+          <span class="mission-cross" aria-hidden="true"></span>
+          <div class="art-sun"></div><div class="art-hill hill-back"></div><div class="art-hill hill-front"></div>
+          <div class="art-person person-one"><span class="person-head"></span><span class="person-body"></span></div>
+          <div class="art-person person-two"><span class="person-head"></span><span class="person-body"></span></div>
+          <div class="art-person person-three"><span class="person-head"></span><span class="person-body"></span></div>
+          <div class="floating-note note-top"><span class="note-icon">✳</span><span><strong>Small actions.</strong><small>Real change.</small></span></div>
+          <div class="floating-note note-bottom"><span class="note-avatar">✓</span><span><strong>Made for everyone</strong><small>Across 21 countries</small></span></div>
+          <span class="sparkle sparkle-a">✳</span><span class="sparkle sparkle-b">✦</span><span class="sparkle sparkle-c">·</span>
+          <div class="art-caption"><span class="caption-line"></span> WHEN WE COME TOGETHER</div>
+        </div>
+      </div>
+      <div class="hero-stats">
+        <div class="stat"><strong id="stat-opportunities"><%= opportunities.length %></strong><span>open opportunities</span></div>
+        <div class="stat-divider"></div>
+        <div class="stat"><strong>21</strong><span>countries in our network</span></div>
+        <div class="stat-divider"></div>
+        <div class="stat"><strong>One</strong><span>shared mission</span></div>
+        <div class="stats-note"><span class="live-dot"></span> Opportunities updated as they happen</div>
+      </div>
+    </section>
+
+    <section class="opportunities-section" id="opportunities">
+      <div class="section-top">
+        <div><div class="eyebrow eyebrow-dark"><span class="eyebrow-dash"></span> FIND YOUR NEXT STEP</div><h2>Opportunities with <span>purpose.</span></h2><p class="section-subtitle">A little support can unlock a lot of possibility. See what’s open in your community.</p></div>
+        <a class="button button-outline donor-cta" href="/login">I’m a donor <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="opportunity-layout">
+        <aside class="opportunity-sidebar" aria-label="Opportunity categories">
+          <div class="opportunity-sidebar-heading"><strong>Browse opportunities</strong><span class="live-status"><span class="live-status-dot"></span><span data-live-state aria-live="polite"><%= supabaseConfigured ? 'Connecting…' : 'Demo data' %></span></span></div>
+          <div class="opportunity-sidebar-group" role="group" aria-label="Browse all opportunities">
+            <button class="sidebar-filter active" type="button" data-filter-kind="all" data-filter-value="all" aria-pressed="true"><span>All opportunities</span><span class="sidebar-count" data-count-for="all"><%= opportunityCounts.all %></span></button>
+          </div>
+          <div class="opportunity-sidebar-group" role="group" aria-label="Resource type">
+            <p>Resource type</p>
+            <button class="sidebar-filter" type="button" data-filter-kind="record-type" data-filter-value="funder" aria-pressed="false"><span>🏛️ Funders</span><span class="sidebar-count" data-count-for="funder"><%= opportunityCounts.funder %></span></button>
+            <button class="sidebar-filter" type="button" data-filter-kind="record-type" data-filter-value="fellowship" aria-pressed="false"><span>🏆 Fellowships &amp; Awards</span><span class="sidebar-count" data-count-for="fellowship"><%= opportunityCounts.fellowship %></span></button>
+            <button class="sidebar-filter" type="button" data-filter-kind="record-type" data-filter-value="platform" aria-pressed="false"><span>🔍 Search Platforms</span><span class="sidebar-count" data-count-for="platform"><%= opportunityCounts.platform %></span></button>
+          </div>
+          <div class="opportunity-sidebar-group" role="group" aria-label="Mission focus">
+            <p>Mission focus</p>
+            <button class="sidebar-filter" type="button" data-filter-kind="category" data-filter-value="Pastoral" aria-pressed="false"><span>⛪ Pastoral</span><span class="sidebar-count" data-count-for="pastoral"><%= opportunityCounts.pastoral %></span></button>
+            <button class="sidebar-filter" type="button" data-filter-kind="category" data-filter-value="Development" aria-pressed="false"><span>🌱 Development</span><span class="sidebar-count" data-count-for="development"><%= opportunityCounts.development %></span></button>
+            <button class="sidebar-filter" type="button" data-filter-kind="category" data-filter-value="Charity" aria-pressed="false"><span>🤝 Charity</span><span class="sidebar-count" data-count-for="charity"><%= opportunityCounts.charity %></span></button>
+            <button class="sidebar-filter" type="button" data-filter-kind="category" data-filter-value="Emergency" aria-pressed="false"><span>🚨 Emergency</span><span class="sidebar-count" data-count-for="emergency"><%= opportunityCounts.emergency %></span></button>
+          </div>
+          <div class="opportunity-sidebar-group">
+            <button class="sidebar-filter" type="button" data-filter-kind="saved" data-filter-value="saved" aria-pressed="false"><span>♡ Saved opportunities</span><span class="sidebar-count" data-count-for="saved">0</span></button>
+          </div>
+        </aside>
+        <div class="opportunity-main">
+      <div class="board-tools">
+        <label class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg><input id="search-input" type="search" placeholder="Search opportunities, causes, places..." autocomplete="off"><kbd>⌘ K</kbd></label>
+        <div class="filters-row">
+          <label class="country-select"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><select id="country-filter"><option value="">All countries</option><% countries.forEach(country => { %><option value="<%= country %>"><%= country %></option><% }) %></select><span class="select-chevron">⌄</span></label>
+        </div>
+        <div class="results-line"><span id="results-count"><%= opportunities.length %> opportunities</span><button class="sort-button" id="sort-button">Recently added <span>⌄</span></button></div>
+      </div>
+      <div class="opportunity-grid" id="opportunity-grid">
+        <% opportunities.forEach((opportunity, index) => { %>
+          <article class="opportunity-card" data-id="<%= opportunity.id %>" data-category="<%= opportunity.category %>" data-record-type="<%= opportunity.recordType %>" data-country="<%= opportunity.country %>" data-search="<%= [opportunity.title, opportunity.organization, opportunity.country, opportunity.description, opportunity.category].join(' ').toLowerCase() %>" style="--card-delay:<%= index * 65 %>ms">
+            <div class="card-topline"><span class="type-label"><span class="type-icon <%= opportunity.color || 'lilac' %>"><%= opportunity.icon || '✦' %></span><%= opportunity.type %></span><button class="save-button" aria-label="Save opportunity" title="Save opportunity"><svg viewBox="0 0 24 24"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4V4.5Z"></path></svg></button></div>
+            <h3><%= opportunity.title %></h3><div class="organization"><span class="org-dot"></span><%= opportunity.organization %></div>
+            <p class="card-description"><%= opportunity.description %></p>
+            <div class="tag-row"><span class="tag"><%= opportunity.category %></span><% (opportunity.tags || []).slice(0, 1).forEach(tag => { %><span class="tag tag-soft"><%= tag %></span><% }) %></div>
+            <div class="card-footer"><div class="amount"><strong><%= opportunity.amount || 'See details' %></strong><small>funding available</small></div><div class="deadline"><small>DEADLINE</small><strong><%= opportunity.deadline ? new Date(opportunity.deadline + 'T12:00:00').toLocaleDateString('en', { month: 'short', day: 'numeric' }) : 'Rolling' %></strong></div></div>
+            <div class="card-actions"><button class="card-action apply-button" data-apply-id="<%= opportunity.id %>">Apply to this opportunity <span aria-hidden="true">↗</span></button><button class="interest-button" data-interest-id="<%= opportunity.id %>">I’m interested</button></div>
+          </article>
+        <% }) %>
+      </div>
+      <div class="empty-state" id="empty-state" hidden><span>⌕</span><h3>No opportunities found</h3><p>Try another search or choose a different filter.</p><button class="button button-outline" id="clear-filters">Clear filters</button></div>
+      <div class="browse-footer"><span>Showing <strong id="showing-count"><%= opportunities.length %></strong> of <strong id="total-count"><%= opportunities.length %></strong> opportunities</span><button class="button button-outline" id="browse-countries">Browse by country <span aria-hidden="true">↗</span></button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="how-section" id="how-it-works">
+      <div class="how-heading"><div class="eyebrow"><span class="eyebrow-dash"></span> SIMPLE BY DESIGN</div><h2>From <span>possibility</span> to progress.</h2><p>Good partnerships start with a clear next step.</p></div>
+      <div class="steps-grid">
+        <article class="step-card"><div class="step-number">01</div><span class="step-icon">⌕</span><h3>Find your fit</h3><p>Explore opportunities by country, cause and the kind of change you want to make.</p><span class="step-arrow">↗</span></article>
+        <article class="step-card"><div class="step-number">02</div><span class="step-icon">✎</span><h3>Share your idea</h3><p>Create a free account and tell us how your work can make a difference.</p><span class="step-arrow">↗</span></article>
+        <article class="step-card"><div class="step-number">03</div><span class="step-icon">✳</span><h3>Grow together</h3><p>Track your application and connect with the people who can help it take root.</p><span class="step-arrow">↗</span></article>
+      </div>
+    </section>
+
+    <section class="closing-banner"><div class="closing-orb"></div><div><div class="eyebrow"><span class="live-dot"></span> YOUR COMMUNITY IS FULL OF POSSIBILITY</div><h2>Something good starts<br>with <span>showing up.</span></h2><p>Find an opportunity, share an idea, or help someone else take their next step.</p></div><a class="button button-primary button-large" href="/register">Join the community <span aria-hidden="true">↗</span></a></section>
+  </main>
+  <footer class="site-footer"><a class="brand footer-brand" href="/"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 8v2H4V8l12-5Zm-8 9h3v11H8V12Zm6 0h4v11h-4V12Zm7 0h3v11h-3V12ZM5 25h22v3H5v-3Z"/></svg></span><span class="brand-copy"><strong>comboni<span>connect</span></strong><small>MISSIONARIES · OPPORTUNITY NETWORK</small></span></a><p>Connecting people and possibility, across every community.</p><div class="footer-right">A Comboni Missionaries initiative <span>© <%= new Date().getFullYear() %></span></div></footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
