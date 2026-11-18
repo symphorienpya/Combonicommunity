@@ -1,0 +1,16 @@
+<article class="record-card" data-record-card>
+  <div class="record-card-top">
+    <span class="record-type"><%= record.record_type %></span>
+    <button class="favourite-toggle <%= favorite ? 'is-favourite' : '' %>" type="button" data-favourite-id="<%= encodeURIComponent(record.id) %>" aria-pressed="<%= favorite %>" aria-label="<%= favorite ? 'Remove from favourites' : 'Save to favourites' %>" title="<%= favorite ? 'Remove from favourites' : 'Save to favourites' %>"><span aria-hidden="true"><%= favorite ? '♥' : '♡' %></span></button>
+  </div>
+  <h3><a href="/records/<%= encodeURIComponent(record.id) %>"><%= record.name %></a></h3>
+  <p class="record-subtitle"><%= record.organisation_type || record.church_status %><% if (record.headquarters) { %> · <%= record.headquarters %><% } %></p>
+  <div class="record-badges">
+    <span class="category-badge category-<%= record.primary_category.toLowerCase() %>"><%= record.primary_category %></span>
+    <span class="fit-badge fit-<%= (record.fit || 'unrated').toLowerCase() %>"><%= record.fit || 'Not rated' %> fit</span>
+    <span class="status-badge status-<%= record.status.toLowerCase().replace(/\s+/g, '-') %>"><%= record.status %></span>
+  </div>
+  <p class="record-description"><%= record.description || record.funding_priorities || 'Open the record for funding details and eligibility.' %></p>
+  <% if (record.countries_funded && record.countries_funded.length) { %><p class="record-meta"><strong>Countries</strong> <%= record.countries_funded.slice(0, 4).join(', ') %><%= record.countries_funded.length > 4 ? ' +' + (record.countries_funded.length - 4) + ' more' : '' %></p><% } %>
+  <div class="record-card-footer"><span><strong>Next deadline</strong><%= record.next_deadline ? new Date(record.next_deadline + 'T12:00:00Z').toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) : (record.deadlines_cycle || 'Not specified') %></span><a href="/records/<%= encodeURIComponent(record.id) %>" aria-label="View <%= record.name %>">View details <span aria-hidden="true">↗</span></a></div>
+</article>

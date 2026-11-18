@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1F3864">
+  <link rel="icon" type="image/jpeg" href="/logo_comboni.jpeg">
+  <title><%= record.name %> — Donors and Funding Opportunity</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/platform.css">
+  <script src="/funding.js" defer></script>
+  <script src="/record.js" defer></script>
+</head>
+<body class="platform-page">
+  <header class="platform-header">
+    <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
+    <nav class="platform-nav" aria-label="Main navigation"><a href="/">Home</a><a class="active" href="/funding">Find funding</a><a href="/deadlines">Deadlines</a><a href="/favourites">Favourites</a><% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %></nav>
+    <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
+  </header>
+  <main class="platform-main record-detail-main">
+    <a class="back-link" href="/funding">← Back to funding results</a>
+    <section class="record-detail-heading">
+      <div>
+        <div class="record-badges"><span class="record-type"><%= record.record_type %></span><span class="category-badge category-<%= record.primary_category.toLowerCase() %>"><%= record.primary_category %></span><span class="fit-badge fit-<%= (record.fit || 'unrated').toLowerCase() %>"><%= record.fit || 'Not rated' %> fit</span><span class="status-badge status-<%= record.status.toLowerCase().replace(/\s+/g, '-') %>"><%= record.status %></span></div>
+        <h1><%= record.name %></h1>
+        <p><%= record.organisation_type || record.church_status %><% if (record.headquarters) { %> · <%= record.headquarters %><% } %></p>
+      </div>
+      <div class="record-heading-actions">
+        <button class="favourite-toggle detail-favourite <%= isFavourite ? 'is-favourite' : '' %>" type="button" data-favourite-id="<%= encodeURIComponent(record.id) %>" aria-pressed="<%= isFavourite %>" aria-label="<%= isFavourite ? 'Remove from favourites' : 'Save to favourites' %>" title="<%= isFavourite ? 'Remove from favourites' : 'Save to favourites' %>"><span aria-hidden="true"><%= isFavourite ? '♥' : '♡' %></span> <%= isFavourite ? 'Saved' : 'Save favourite' %></button>
+        <% if (record.website) { %><a class="button button-primary" href="<%= record.website %>" target="_blank" rel="noopener noreferrer">Visit website <span aria-hidden="true">↗</span></a><% } %>
+      </div>
+    </section>
+    <div class="record-detail-layout">
+      <div class="record-detail-content">
+        <section class="detail-section"><p class="platform-eyebrow">OVERVIEW</p><h2>About this organisation</h2><p><%= record.description || 'No description has been added yet.' %></p>
+          <dl class="detail-facts"><% if (record.headquarters) { %><div><dt>Headquarters</dt><dd><%= record.headquarters %></dd></div><% } %><div><dt>Organisation</dt><dd><%= record.church_status %></dd></div><div><dt>Record ID</dt><dd><%= record.id %></dd></div><div><dt>Last updated</dt><dd><%= new Date(record.updated_at).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' }) %></dd></div></dl>
+        </section>
+        <section class="detail-section"><p class="platform-eyebrow">WHAT THEY FUND</p><h2>Funding priorities</h2>
+          <% if (record.funding_priorities) { %><p><%= record.funding_priorities %></p><% } %>
+          <% if (record.projects_funded) { %><h3>Projects funded</h3><p><%= record.projects_funded %></p><% } %>
+          <% if (record.grant_amounts) { %><h3>Grant amounts</h3><p><%= record.grant_amounts %></p><% } %>
+          <% if (record.also_funds) { %><h3>Also funds</h3><p><%= record.also_funds %></p><% } %>
+          <div class="tag-list"><% (record.sectors || []).forEach(sector => { %><span class="tag"><%= sector %></span><% }) %></div>
+          <% if (record.countries_funded && record.countries_funded.length) { %><p class="detail-inline"><strong>Countries and regions:</strong> <%= record.countries_funded.join(', ') %></p><% } %>
+        </section>
+        <section class="detail-section"><p class="platform-eyebrow">ELIGIBILITY</p><h2>Requirements</h2><p><%= record.requirements_eligibility || 'Eligibility information has not been added.' %></p><% if (record.most_relevant_for) { %><h3>Most relevant for</h3><p><%= record.most_relevant_for %></p><% } %></section>
+        <section class="detail-section"><p class="platform-eyebrow">HOW TO APPLY</p><h2>Application procedure</h2><p><%= record.application_procedure || 'Application procedure has not been added.' %></p></section>
+        <section class="detail-section"><p class="platform-eyebrow">DEADLINES</p><h2>Timing and deadlines</h2>
+          <% if (record.next_deadline) { %><p><strong>Next deadline:</strong> <%= new Date(record.next_deadline + 'T12:00:00Z').toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }) %></p><% } %>
+          <p><%= record.deadlines_cycle || 'No regular cycle recorded.' %></p>
+        </section>
+        <section class="detail-section"><p class="platform-eyebrow">CONTACTS</p><h2>Contact information</h2><p class="preline"><%= record.contacts || 'Contact details have not been added.' %></p></section>
+        <section class="detail-section"><p class="platform-eyebrow">NOTES</p><h2>Research notes</h2><p><%= record.notes_tips || 'No internal research notes have been added.' %></p><% if (record.source) { %><p class="detail-inline"><strong>Source:</strong> <%= record.source %></p><% } %><% if (record.where_it_appears) { %><p class="detail-inline"><strong>Where it appears:</strong> <%= record.where_it_appears %></p><% } %></section>
+        <section class="detail-section private-note-section">
+          <p class="platform-eyebrow">PRIVATE TO YOU</p><h2>My note</h2>
+          <p class="private-note-help">Only you can see this note. Use it for reminders, contact history or next steps.</p>
+          <label class="private-note-label" for="private-note">Personal note</label>
+          <textarea id="private-note" data-record-id="<%= encodeURIComponent(record.id) %>" maxlength="5000" placeholder="Add a private note about this funding record…"><%= privateNote %></textarea>
+          <div class="private-note-actions"><span id="note-status" role="status" aria-live="polite"></span><button class="button button-primary" type="button" id="save-private-note">Save note</button></div>
+        </section>
+      </div>
+      <aside class="record-detail-aside">
+        <section class="detail-aside-card"><p class="platform-eyebrow">QUICK PROFILE</p><dl>
+          <div><dt>Comboni projects</dt><dd><%= record.comboni_projects ? 'Yes' : 'No' %></dd></div>
+          <div><dt>CASE relevant</dt><dd><%= record.case_relevant ? 'Yes' : 'No' %></dd></div>
+          <div><dt>IST relevant</dt><dd><%= record.ist_relevant ? 'Yes' : 'No' %></dd></div>
+          <div><dt>Fit assessment</dt><dd><span class="fit-badge fit-<%= (record.fit || 'unrated').toLowerCase() %>"><%= record.fit || 'Not rated' %></span></dd></div>
+        </dl></section>
+        <% if (user.role === 'admin') { %><a class="button button-outline detail-edit-link" href="/admin#record-<%= encodeURIComponent(record.id) %>">Edit this record</a><% } %>
+        <% if (similar.length) { %><section class="detail-aside-card"><p class="platform-eyebrow">SIMILAR RECORDS</p><h2>Related organisations</h2><ul class="similar-list"><% similar.forEach(item => { %><li><a href="/records/<%= encodeURIComponent(item.id) %>"><strong><%= item.name %></strong><small><%= item.record_type %> · <%= item.primary_category %></small></a></li><% }) %></ul></section><% } %>
+      </aside>
+    </div>
+  </main>
+  <footer class="platform-footer">Donors and Funding Opportunity · Comboni Missionaries</footer>
+</body>
+</html>

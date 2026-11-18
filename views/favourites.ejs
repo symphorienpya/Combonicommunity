@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1F3864">
+  <link rel="icon" type="image/jpeg" href="/logo_comboni.jpeg">
+  <title>My favourites — Donors and Funding Opportunity</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/platform.css">
+  <script src="/funding.js" defer></script>
+</head>
+<body class="platform-page">
+  <header class="platform-header">
+    <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
+    <nav class="platform-nav" aria-label="Main navigation">
+      <a href="/">Home</a><a href="/funding">Find funding</a><a href="/deadlines">Deadlines</a><a class="active" href="/favourites">Favourites</a>
+      <% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %>
+    </nav>
+    <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
+  </header>
+  <main class="platform-main">
+    <section class="page-intro"><div><p class="platform-eyebrow">MY FUNDING SHORTLIST</p><h1>Favourites</h1><p>Keep useful donors, awards and funding tools close at hand.</p></div><a class="button button-outline" href="/funding">Find more funding <span aria-hidden="true">↗</span></a></section>
+    <% if (records.length) { %>
+      <div class="results-toolbar"><div><p class="platform-eyebrow">SAVED RECORDS</p><h2><%= records.length %> <%= records.length === 1 ? 'favourite' : 'favourites' %></h2></div></div>
+      <div class="record-grid" data-record-grid>
+        <% records.forEach(record => { %><%- include('partials/record-card', { record, favorite: true }) %><% }) %>
+      </div>
+    <% } else { %>
+      <div class="platform-empty"><span aria-hidden="true">♡</span><h3>No favourites saved yet</h3><p>Use the heart on a funding record to add it to your personal shortlist.</p><a class="button button-primary" href="/funding">Find funding</a></div>
+    <% } %>
+  </main>
+  <footer class="platform-footer">Donors and Funding Opportunity · Comboni Missionaries</footer>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

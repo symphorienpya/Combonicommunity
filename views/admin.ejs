@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1F3864">
+  <link rel="icon" type="image/jpeg" href="/logo_comboni.jpeg">
+  <title>Admin — Donors and Funding Opportunity</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/platform.css">
+  <script>window.ADMIN_PAGE = { records: <%- jsonRecords %>, fields: <%- JSON.stringify(recordFields) %> };</script>
+  <script src="/admin.js" defer></script>
+</head>
+<body class="platform-page">
+  <header class="platform-header">
+    <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
+    <nav class="platform-nav" aria-label="Main navigation"><a href="/">Home</a><a href="/funding">Find funding</a><a href="/deadlines">Deadlines</a><a href="/favourites">Favourites</a><a class="active" href="/admin">Admin</a></nav>
+    <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
+  </header>
+  <main class="platform-main admin-main">
+    <div class="admin-title-row">
+      <div><p class="platform-eyebrow">PLATFORM MANAGEMENT</p><h1>Administrator workspace</h1><p>Maintain the funding directory and manage member access.</p></div>
+      <a class="button button-outline" href="/admin/records/export.csv">Export records CSV</a>
+    </div>
+
+    <section class="admin-section" id="record-editor">
+      <div class="admin-section-heading"><div><h2 data-editor-title>Add a funding record</h2><p>Create or update one record. Required CSV fields follow the database column names.</p></div><button class="button button-outline button-small" id="new-record" type="button">New record</button></div>
+      <form class="admin-form" id="record-form">
+        <label><span>Record ID *</span><input name="id" maxlength="100" required placeholder="F001"></label>
+        <label><span>Name *</span><input name="name" required></label>
+        <label><span>Record type *</span><select name="record_type" required><option value="">Select type</option><% recordTypes.forEach(value => { %><option value="<%= value %>"><%= value %></option><% }) %></select></label>
+        <label><span>Church status *</span><select name="church_status" required><option value="">Select organisation</option><% churchStatuses.forEach(value => { %><option value="<%= value %>"><%= value %></option><% }) %></select></label>
+        <label><span>Organisation type</span><input name="organisation_type"></label>
+        <label><span>Headquarters</span><input name="headquarters"></label>
+        <label><span>Primary category *</span><select name="primary_category" required><option value="">Select category</option><% categories.forEach(value => { %><option value="<%= value %>"><%= value %></option><% }) %></select></label>
+        <label><span>Fit</span><select name="fit"><option value="">Not rated</option><% fits.forEach(value => { %><option value="<%= value %>"><%= value %></option><% }) %></select></label>
+        <label><span>Status</span><select name="status"><% statuses.forEach(value => { %><option value="<%= value %>" <%= value === 'Active' ? 'selected' : '' %>><%= value %></option><% }) %></select></label>
+        <label><span>Next deadline</span><input type="date" name="next_deadline"></label>
+        <label><span>Website</span><input type="url" name="website" placeholder="https://"></label>
+        <label><span>Countries funded</span><input name="countries_funded" placeholder="Africa, Worldwide"></label>
+        <label class="wide"><span>Sectors</span><input name="sectors" placeholder="education, health, water &amp; sanitation"></label>
+        <label class="wide"><span>Also funds</span><input name="also_funds"></label>
+        <label><span>Grant amounts</span><input name="grant_amounts"></label>
+        <label><span>Deadlines / cycle</span><input name="deadlines_cycle"></label>
+        <label><span>Tags check</span><input name="tags_check" value="Auto-filled - verify"></label>
+        <div class="admin-checks full">
+          <label><input type="checkbox" name="comboni_projects"> Funds Comboni projects</label>
+          <label><input type="checkbox" name="case_relevant"> CASE relevant</label>
+          <label><input type="checkbox" name="ist_relevant"> IST relevant</label>
+        </div>
+        <label class="full"><span>Description</span><textarea name="description"></textarea></label>
+        <label class="full"><span>Projects funded</span><textarea name="projects_funded"></textarea></label>
+        <label class="full"><span>Funding priorities</span><textarea name="funding_priorities"></textarea></label>
+        <label class="full"><span>Requirements / eligibility</span><textarea name="requirements_eligibility"></textarea></label>
+        <label class="full"><span>Application procedure</span><textarea name="application_procedure"></textarea></label>
+        <label class="full"><span>Contacts (members only)</span><textarea name="contacts"></textarea></label>
+        <label class="full"><span>Most relevant for</span><textarea name="most_relevant_for"></textarea></label>
+        <label class="full"><span>Notes / tips</span><textarea name="notes_tips"></textarea></label>
+        <label><span>Source</span><input name="source"></label>
+        <label class="wide"><span>Where it appears</span><input name="where_it_appears"></label>
+        <div class="admin-form-actions"><button class="button button-primary" type="submit" id="save-record">Save record</button><button class="button button-outline" type="button" id="cancel-edit" hidden>Cancel edit</button></div>
+      </form>
+      <p class="admin-message" id="record-message" role="status" hidden></p>
+    </section>
+
+    <section class="admin-section">
+      <div class="admin-section-heading"><div><h2>Funding records</h2><p><%= records.length %> records · review and update directory entries</p></div>
+        <label class="admin-inline-filter"><span>Show</span><select id="record-list-filter"><option value="all">All records</option><option value="verify">To verify</option></select></label>
+      </div>
+      <div class="admin-table-wrap"><table class="admin-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Category</th><th>Status</th><th>Tags check</th><th>Updated</th><th>Actions</th></tr></thead>
+        <tbody id="record-list">
+          <% records.forEach(record => { const toVerify = Boolean(String(record.tags_check || '').trim()) || record.status === 'To verify'; %>
+            <tr id="record-<%= encodeURIComponent(record.id) %>" data-record-row data-verify="<%= toVerify %>">
+              <td><%= record.id %></td><td><strong><%= record.name %></strong></td><td><%= record.record_type %></td><td><%= record.primary_category %></td><td><%= record.status %></td><td><%= record.tags_check || '—' %></td><td><%= new Date(record.updated_at).toLocaleDateString('en') %></td>
+              <td><div class="table-actions"><button class="button button-outline" type="button" data-edit-record="<%= encodeURIComponent(record.id) %>">Edit</button><button class="button button-outline" type="button" data-delete-record="<%= encodeURIComponent(record.id) %>">Delete</button></div></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section class="admin-section">
+      <div class="admin-section-heading"><div><h2>Import records</h2><p>Upload CSV or Excel, map columns, preview the first rows, then import.</p></div></div>
+      <form class="import-controls" id="import-form">
+        <label>CSV / Excel file <input class="import-file-input" type="file" name="file" accept=".csv,.xlsx" required></label>
+        <button class="button button-outline" id="preview-import" type="button">Preview and map columns</button>
+      </form>
+      <p class="import-help">Imports require an ID, name, record_type, church_status and primary_category. Existing IDs are updated; new IDs are created. List columns may be separated with commas, semicolons or |. Unspecified tags_check values default to “Auto-filled - verify”. Files are limited to 10 MB and 5,000 rows.</p>
+      <div id="import-preview" hidden>
+        <p class="admin-message" id="import-message" role="status" hidden></p>
+        <div class="mapping-grid" id="column-mapping"></div>
+        <p class="import-help" id="preview-count"></p>
+        <div class="preview-wrap"><table class="admin-table"><thead id="preview-head"></thead><tbody id="preview-body"></tbody></table></div>
+        <button class="button button-primary" id="run-import" type="button">Import records</button>
+      </div>
+    </section>
+
+    <section class="admin-section">
+      <div class="admin-section-heading"><div><h2>Members and invitations</h2><p><%= members.length %> accounts · invite and deactivate member access</p></div></div>
+      <form class="invite-form" id="invite-form"><input name="email" type="email" required placeholder="member@example.org" aria-label="Member email address"><button class="button button-primary" type="submit">Invite member</button></form>
+      <p class="admin-message" id="member-message" role="status" hidden></p>
+      <div class="admin-table-wrap" style="margin-top:16px"><table class="admin-table">
+        <thead><tr><th>Member</th><th>Email</th><th>Role</th><th>Status</th><th>Joined</th><th>Action</th></tr></thead>
+        <tbody id="member-list">
+          <% members.forEach(member => { %>
+            <tr data-member-row data-member-id="<%= member.id %>"><td><strong><%= member.full_name || '—' %></strong></td><td><%= member.email %></td><td><%= member.role %></td><td><span class="member-status <%= member.is_active ? (member.invitation_pending ? 'pending' : '') : 'inactive' %>"><%= member.is_active ? (member.invitation_pending ? 'Invitation pending' : 'Active') : 'Inactive' %></span></td><td><%= new Date(member.created_at).toLocaleDateString('en') %></td><td><% if (member.role === 'member') { %><button class="button button-outline" type="button" data-toggle-member="<%= member.is_active ? 'deactivate' : 'activate' %>" data-member-id="<%= member.id %>"><%= member.is_active ? 'Deactivate' : 'Reactivate' %></button><% } else { %><span>—</span><% } %></td></tr>
+          <% }) %>
+        </tbody>
+      </table></div>
+    </section>
+  </main>
+  <footer class="platform-footer">Donors and Funding Opportunity · Comboni Missionaries</footer>
+</body>
+</html>

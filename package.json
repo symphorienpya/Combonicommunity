@@ -1,5 +1,5 @@
 {
-  "name": "comboni-opportunity-platform",
+  "name": "donors-funding-opportunity",
   "version": "1.0.0",
   "private": true,
   "description": "Comboni Missionary donor and funding opportunity platform",
@@ -16,9 +16,16 @@
     "dotenv": "^16.4.7",
     "ejs": "^3.1.10",
     "express": "^4.21.2",
-    "express-session": "^1.18.1"
+    "express-session": "^1.18.1",
+    "exceljs": "^4.4.0",
+    "multer": "^2.0.2"
   },
   "devDependencies": {
-    "nodemon": "^3.1.9"
+    "nodemon": "^3.1.14"
+  },
+  "overrides": {
+    "exceljs": {
+      "uuid": "^11.1.1"
+    }
   }
 }

@@ -4,31 +4,31 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172d52">
-  <meta name="description" content="Sign in to your Comboni Connect account.">
-  <title>Sign in — Comboni Connect</title>
+  <link rel="icon" type="image/jpeg" href="/logo_comboni.jpeg">
+  <meta name="description" content="Sign in to the Comboni Missionaries funding directory.">
+  <title>Sign in — Donors and Funding Opportunity</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
-  <script src="/site.js" defer></script>
   <script>window.AUTH_PAGE = { configured: <%= supabaseConfigured %>, forcePasswordChange: <%= forcePasswordChange %>, user: <%- JSON.stringify(user).replace(/</g, '\\u003c') %> };</script>
   <script src="/auth.js" defer></script>
 </head>
 <body class="auth-page" data-auth-page="login">
   <header class="auth-header">
-    <a class="brand auth-brand" href="/" aria-label="Comboni Connect home">
-      <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 8v2H4V8l12-5Zm-8 9h3v11H8V12Zm6 0h4v11h-4V12Zm7 0h3v11h-3V12ZM5 25h22v3H5v-3Z"/></svg></span>
-      <span class="brand-copy"><strong>comboni<span>connect</span></strong><small>MISSIONARIES · OPPORTUNITY NETWORK</small></span>
+    <a class="brand auth-brand" href="/" aria-label="Donors and Funding Opportunity home">
+      <span class="brand-mark"><img src="/logo_comboni.jpeg" alt=""></span>
+      <span class="brand-copy"><strong>Donors &amp; Funding</strong><small>COMBONI MISSIONARIES</small></span>
     </a>
-    <a class="auth-back-link" href="/">← Back to opportunities</a>
+    <a class="auth-back-link" href="/">Donors and Funding Opportunity</a>
   </header>
   <main class="auth-main">
     <section class="auth-story">
       <div class="auth-story-content">
         <div class="eyebrow"><span class="live-dot"></span> GOOD TO HAVE YOU BACK</div>
-        <h1>Come back to<br>what <span>matters.</span></h1>
-        <p>Pick up where you left off. Your community, opportunities and next steps are all here.</p>
-        <div class="auth-story-note"><span>✳</span><div><strong>One community. Many possibilities.</strong><small>Connecting people and purpose across borders.</small></div></div>
+        <h1>Good ideas<br>find the right <span>partner.</span></h1>
+        <p>A private funding directory for Comboni Missionaries. Sign in to explore donors, fellowships and research tools.</p>
+        <div class="auth-story-note"><span>✳</span><div><strong>For invited members</strong><small>Donor information is visible to signed-in members only.</small></div></div>
       </div>
       <div class="auth-story-orbit"><span class="auth-story-sun"></span><span class="auth-story-star">✳</span><span class="auth-story-caption">COMBONI CONNECT</span></div>
       <div class="auth-story-footer">A network for good, growing together.</div>
@@ -36,13 +36,13 @@
     <section class="auth-panel-wrap">
       <div class="auth-panel">
         <a class="auth-mobile-brand brand" href="/">
-          <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 8v2H4V8l12-5Zm-8 9h3v11H8V12Zm6 0h4v11h-4V12Zm7 0h3v11h-3V12ZM5 25h22v3H5v-3Z"/></svg></span>
-          <span class="brand-copy"><strong>comboni<span>connect</span></strong><small>MISSIONARIES · OPPORTUNITY NETWORK</small></span>
+          <span class="brand-mark"><img src="/logo_comboni.jpeg" alt=""></span>
+          <span class="brand-copy"><strong>Donors &amp; Funding</strong><small>COMBONI MISSIONARIES</small></span>
         </a>
         <div class="auth-panel-heading">
           <div class="eyebrow eyebrow-dark" data-auth-eyebrow>YOUR COMMUNITY IS WAITING</div>
           <h2 data-auth-title>Welcome back.</h2>
-          <p data-auth-description>Sign in to continue to your Comboni Connect workspace.</p>
+          <p data-auth-description>Sign in to find funding for your project idea.</p>
         </div>
         <% if (!supabaseConfigured) { %>
           <div class="auth-alert" role="status">Sign-in is temporarily unavailable because this app is not connected to Supabase yet.</div>
@@ -57,16 +57,12 @@
             <span data-password-label>Password</span>
             <span class="password-control"><input name="password" type="password" autocomplete="current-password" placeholder="Enter your password" minlength="8" required><button type="button" class="password-toggle" data-toggle-password aria-label="Show password">Show</button></span>
           </label>
-          <label class="auth-field auth-confirm-field" data-confirm-field hidden>
-            <span>Confirm new password</span>
-            <span class="password-control"><input name="confirmPassword" type="password" autocomplete="new-password" placeholder="Enter your new password" minlength="8"><button type="button" class="password-toggle" data-toggle-password aria-label="Show password">Show</button></span>
-          </label>
           <button class="button button-primary auth-submit" type="submit" <%= supabaseConfigured ? '' : 'disabled' %>><span data-submit-label>Sign in</span><span aria-hidden="true">↗</span></button>
         </form>
-        <div class="auth-switch" data-auth-switch><span>New to the community?</span> <a href="/register">Create an account</a></div>
-        <div class="auth-privacy"><span>◆</span> Your account is private and protected.</div>
+        <div class="auth-switch" data-auth-switch><span>Access is by invitation only. Ask your administrator for an invite.</span></div>
+        <div class="auth-privacy"><span>◆</span> Donor contacts are for signed-in members only.</div>
       </div>
-      <footer class="auth-footer"><a href="/">Comboni Connect</a><span>Care · Community · Opportunity</span><span>© <%= new Date().getFullYear() %></span></footer>
+      <footer class="auth-footer"><a href="/">Donors and Funding Opportunity</a><span>Comboni Missionaries</span><span>© <%= new Date().getFullYear() %></span></footer>
     </section>
   </main>
 </body>

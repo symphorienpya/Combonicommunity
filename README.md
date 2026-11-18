@@ -1,31 +1,25 @@
-# Comboni Connect
+# Donors and Funding Opportunity
 
-A responsive funding-opportunity and community platform built with Express, EJS and Supabase.
+A private funding directory for Comboni Missionaries, built with Express, EJS and Supabase. Members can find funders, fellowships and search platforms; the administrator alone creates member access, maintains records and sends invitations.
 
-## Run locally
+## Phase 1 setup
 
-1. Install Node.js 18 or newer.
-2. Install dependencies with `npm install`.
-3. Copy `.env.example` to `.env` and set your Supabase project URL, anon key, service-role key and a long random `SESSION_SECRET`.
-4. Run `supabase/schema.sql` in the Supabase SQL Editor.
-5. In Supabase Auth settings, configure the site URL and email confirmation/SMTP for account verification.
-6. Create an initial administrator through Supabase Auth, then promote their profile using the SQL comment at the end of `supabase/schema.sql`.
-7. Start the server with `npm start` and open `http://localhost:3000`.
+1. Install Node.js 18 or newer and run `npm install`.
+2. Copy `.env.example` to `.env`. Set the Supabase project URL, anon key, service-role key, a long random `SESSION_SECRET`, and `APP_URL` to the app's public base URL.
+3. Run `supabase/schema.sql` in the Supabase SQL Editor.
+4. Invite your administrator account in Supabase Auth, then run the promotion statement at the end of `supabase/schema.sql` with your email address.
+5. In Supabase Auth settings, disable public sign-ups and configure invitation email delivery and the allowed redirect URL (`APP_URL` + `/login`). The app has no public account-creation route; Auth users without an invitation are inactive, and only the administrator can invite or reactivate members.
+6. Start the server with `npm start` and open `http://localhost:3000`.
+7. Sign in as administrator, invite members from `/admin`, and upload CSV or XLSX records in the import panel.
 
-Without Supabase environment variables, the home page uses sample opportunities in read-only demo mode; sign-in, publishing, applications and interests require a configured Supabase project. If Supabase is configured but its schema or connection is unavailable, the platform reports an error instead of presenting sample data as live listings.
+The database schema creates `records`, `project_ideas`, `project_donors`, `favourites` and `private_notes`. Phases 1 and 2 implement invitation-only access, the funding directory, record details, administrator record management and CSV/XLSX import/export, plus the member home page, favourites, private notes and deadline calendar. Project ideas and dashboards are planned for later phases.
 
-## Roles and flows
+## Import format
 
-- **Admin:** create donor accounts, review and approve/decline applications, and monitor published opportunities and community interest.
-- **Donor:** publish opportunities, view applicants and review expressed interest for their opportunities. Admin-created donor accounts must change their temporary password at first sign-in.
-- **Community member:** sign up, express interest, apply and follow application status from their dashboard.
+The first sheet of an XLSX workbook or a CSV file is accepted (maximum 10 MB, 5,000 data rows and 200 columns). Import supports column mapping and previews up to 10 rows. Existing IDs are updated; new IDs are inserted. Required fields are `id`, `name`, `record_type`, `church_status` and `primary_category`. List fields such as `countries_funded` and `sectors` may use commas, semicolons or `|` between values. Boolean fields accept `true` or `false`. Unreviewed rows default to `tags_check = "Auto-filled - verify"`.
 
-After sign-in, accounts are routed to their role dashboard: `/dashboard/admin`, `/dashboard/donor`, or `/dashboard/user`. The `/dashboard` route selects the correct destination automatically; `/dashboard/donner` is also accepted as an alias for the donor dashboard.
+Record contacts and other donor details are accessible only to authenticated, active members. Supabase row-level security also limits record changes to administrators. The service-role key is used only by the server for invitations and bulk imports; never expose it to browser code.
 
-The public board groups listings by resource type and mission focus. Sidebar counts reflect records currently loaded by the platform; empty categories stay at zero until matching records are published. With Supabase configured, the sidebar receives opportunity changes through a server-sent event stream backed by Supabase Realtime, with a 30-second polling fallback. Dashboard application and interest activity refreshes every 15 seconds.
+## Deployment
 
-The board supports Pastoral, Development, Charity and Emergency focus areas. Re-run `supabase/schema.sql` to apply the Charity category constraint and enable the opportunities table in Supabase Realtime.
-
-## Deployment note
-
-The included Express in-memory session store is suitable for local development only. Use a persistent production session store, HTTPS, a strong secret, and an appropriately restricted Supabase service-role key before deployment. Never expose the service-role key to browser code.
+The included Express in-memory session store is suitable for local development only. Use a persistent production session store, HTTPS, a strong `SESSION_SECRET`, and an appropriately restricted Supabase service-role key before deployment. `APP_URL` must match an allowed Supabase Auth redirect URL.

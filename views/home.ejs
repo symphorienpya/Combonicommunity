@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1F3864">
+  <link rel="icon" type="image/jpeg" href="/logo_comboni.jpeg">
+  <meta name="description" content="Find funding partners for Comboni Missionary projects.">
+  <title>Home — Donors and Funding Opportunity</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/platform.css">
+  <script src="/funding.js" defer></script>
+</head>
+<body class="platform-page">
+  <header class="platform-header">
+    <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
+    <nav class="platform-nav" aria-label="Main navigation">
+      <a class="active" href="/">Home</a><a href="/funding">Find funding</a><a href="/deadlines">Deadlines</a><a href="/favourites">Favourites</a>
+      <% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %>
+    </nav>
+    <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
+  </header>
+  <main class="platform-main">
+    <section class="home-hero">
+      <div>
+        <p class="platform-eyebrow">COMBONI MISSIONARIES · FUNDING DIRECTORY</p>
+        <h1>Find the right support<br>for your <span>project idea.</span></h1>
+        <p>Search trusted donors, fellowships and research platforms for funding that fits the work you want to do.</p>
+        <form class="home-search" action="/funding" method="get">
+          <label for="home-search-input">Search donors, countries or sectors</label>
+          <div><input id="home-search-input" type="search" name="q" placeholder="Try “education”, “Kenya” or a funder name"><button class="button button-primary" type="submit">Find funding <span aria-hidden="true">↗</span></button></div>
+        </form>
+      </div>
+      <aside class="home-hero-note"><span class="platform-eyebrow">YOUR DIRECTORY</span><strong><%= homeStats.records %></strong><span>funding records to explore</span><a href="/funding">Browse all records <span aria-hidden="true">→</span></a></aside>
+    </section>
+
+    <section class="home-stat-grid" aria-label="Funding directory summary">
+      <article><span>Total records</span><strong><%= homeStats.records %></strong></article>
+      <article><span>Funders</span><strong><%= homeStats.funders %></strong></article>
+      <article><span>High-fit records</span><strong><%= homeStats.highFit %></strong></article>
+      <article><span>My favourites</span><strong><%= homeStats.favouriteCount %></strong></article>
+    </section>
+
+    <section class="home-section">
+      <div class="home-section-heading"><div><p class="platform-eyebrow">BROWSE BY MISSION</p><h2>Start with a focus area</h2></div><a href="/funding">All funding records <span aria-hidden="true">↗</span></a></div>
+      <div class="category-shortcuts">
+        <% [['Pastoral','pastoral'],['Development','development'],['Charity','charity'],['Emergency','emergency']].forEach(([category, color]) => { %>
+          <a class="category-shortcut category-shortcut-<%= color %>" href="/funding?primary_category=<%= encodeURIComponent(category) %>">
+            <span class="shortcut-mark" aria-hidden="true"><%= category === 'Pastoral' ? '✳' : category === 'Development' ? '↗' : category === 'Charity' ? '♡' : '＋' %></span>
+            <span><strong><%= category %></strong><small><%= categoryCounts[category] %> <%= categoryCounts[category] === 1 ? 'record' : 'records' %></small></span>
+            <span class="shortcut-arrow" aria-hidden="true">→</span>
+          </a>
+        <% }) %>
+      </div>
+    </section>
+
+    <section class="home-section">
+      <div class="home-section-heading"><div><p class="platform-eyebrow">RECENTLY UPDATED</p><h2>New and refreshed records</h2></div><a href="/funding">See the full directory <span aria-hidden="true">↗</span></a></div>
+      <% if (recentRecords.length) { %>
+        <div class="record-grid">
+          <% recentRecords.forEach(record => { %><%- include('partials/record-card', { record, favorite: favouriteIds.has(record.id) }) %><% }) %>
+        </div>
+      <% } else { %><div class="platform-empty"><h3>The directory is ready for records</h3><p>Funding records added by the administrator will appear here.</p><% if (user.role === 'admin') { %><a class="button button-primary" href="/admin">Add records</a><% } %></div><% } %>
+    </section>
+
+    <section class="home-section home-deadlines">
+      <div class="home-section-heading"><div><p class="platform-eyebrow">NEXT 60 DAYS</p><h2>Upcoming deadlines</h2></div><a href="/deadlines">Open deadline calendar <span aria-hidden="true">↗</span></a></div>
+      <% if (upcomingDeadlines.length) { %>
+        <div class="home-deadline-list">
+          <% upcomingDeadlines.forEach(record => { %>
+            <a class="home-deadline-row" href="/records/<%= encodeURIComponent(record.id) %>">
+              <span class="deadline-date"><strong><%= new Date(record.next_deadline + 'T12:00:00Z').toLocaleDateString('en', { day: '2-digit', timeZone: 'UTC' }) %></strong><small><%= new Date(record.next_deadline + 'T12:00:00Z').toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }) %></small></span>
+              <span class="home-deadline-copy"><strong><%= record.name %></strong><small><%= record.record_type %> · <%= record.primary_category %></small></span>
+              <span class="deadline-full-date"><%= new Date(record.next_deadline + 'T12:00:00Z').toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) %></span>
+              <span aria-hidden="true">→</span>
+            </a>
+          <% }) %>
+        </div>
+      <% } else { %><div class="platform-empty compact-empty"><h3>No upcoming deadlines in the next 60 days</h3><p>Check the deadlines page for fellowships and awards with other cycles.</p><a class="button button-outline" href="/deadlines">Browse deadlines</a></div><% } %>
+    </section>
+  </main>
+  <footer class="platform-footer">Donors and Funding Opportunity · Comboni Missionaries</footer>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

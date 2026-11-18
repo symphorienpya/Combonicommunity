@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1F3864">
+  <link rel="icon" type="image/jpeg" href="/logo_comboni.jpeg">
+  <title>Deadlines — Donors and Funding Opportunity</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/platform.css">
+  <script>window.DEADLINE_PAGE = { events: <%- calendarEvents %> };</script>
+  <script src="/deadlines.js" defer></script>
+</head>
+<body class="platform-page">
+  <header class="platform-header">
+    <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
+    <nav class="platform-nav" aria-label="Main navigation">
+      <a href="/">Home</a><a href="/funding">Find funding</a><a class="active" href="/deadlines">Deadlines</a><a href="/favourites">Favourites</a>
+      <% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %>
+    </nav>
+    <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
+  </header>
+  <main class="platform-main">
+    <section class="page-intro"><div><p class="platform-eyebrow">FUNDING CYCLE TRACKER</p><h1>Deadlines</h1><p>Keep upcoming application dates and fellowship cycles in view.</p></div><span class="deadline-summary"><strong><%= deadlines.length %></strong> upcoming dated opportunities</span></section>
+    <section class="deadline-panel">
+      <div class="deadline-panel-heading">
+        <div><p class="platform-eyebrow">NEXT APPLICATION DATES</p><h2>Funding deadlines</h2></div>
+        <div class="view-toggle" role="group" aria-label="Deadline view"><button class="selected" type="button" data-deadline-view="calendar" aria-pressed="true">Calendar</button><button type="button" data-deadline-view="list" aria-pressed="false">List</button></div>
+      </div>
+      <% if (deadlines.length) { %>
+        <div class="deadline-calendar-view" data-calendar-view>
+          <div class="calendar-toolbar"><button type="button" class="calendar-nav" data-month-change="-1" aria-label="Previous month">‹</button><h3 id="calendar-month"></h3><button type="button" class="calendar-nav" data-month-change="1" aria-label="Next month">›</button></div>
+          <div class="calendar-grid" id="calendar-grid" role="grid" aria-label="Upcoming funding deadlines"></div>
+          <div class="calendar-event-list" id="calendar-event-list" aria-live="polite"></div>
+        </div>
+        <div class="deadline-list-view" data-list-view hidden>
+          <div class="home-deadline-list">
+            <% deadlines.forEach(record => { %>
+              <a class="home-deadline-row" href="/records/<%= encodeURIComponent(record.id) %>">
+                <span class="deadline-date"><strong><%= new Date(record.next_deadline + 'T12:00:00Z').toLocaleDateString('en', { day: '2-digit', timeZone: 'UTC' }) %></strong><small><%= new Date(record.next_deadline + 'T12:00:00Z').toLocaleDateString('en', { month: 'short', timeZone: 'UTC' }) %></small></span>
+                <span class="home-deadline-copy"><strong><%= record.name %></strong><small><%= record.record_type %> · <%= record.primary_category %></small></span>
+                <span class="deadline-full-date"><%= new Date(record.next_deadline + 'T12:00:00Z').toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) %></span>
+                <span aria-hidden="true">→</span>
+              </a>
+            <% }) %>
+          </div>
+        </div>
+      <% } else { %><div class="platform-empty"><h3>No upcoming dated records</h3><p>When administrators add next-deadline dates, they will appear here.</p><a class="button button-outline" href="/funding">Browse funding records</a></div><% } %>
+    </section>
+
+    <section class="home-section fellowship-section">
+      <div class="home-section-heading"><div><p class="platform-eyebrow">FELLOWSHIPS &amp; AWARDS</p><h2>Explore award cycles</h2></div><span><%= fellowships.length %> records</span></div>
+      <% if (fellowships.length) { %>
+        <div class="fellowship-grid">
+          <% fellowships.forEach(record => { %>
+            <a class="fellowship-card" href="/records/<%= encodeURIComponent(record.id) %>">
+              <span class="category-badge category-<%= record.primary_category.toLowerCase() %>"><%= record.primary_category %></span>
+              <strong><%= record.name %></strong>
+              <small><%= record.deadlines_cycle || (record.next_deadline ? 'Next deadline ' + new Date(record.next_deadline + 'T12:00:00Z').toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'Cycle not specified') %></small>
+              <span class="fellowship-link">View award details <span aria-hidden="true">↗</span></span>
+            </a>
+          <% }) %>
+        </div>
+      <% } else { %><div class="platform-empty compact-empty"><h3>No fellowships or awards added yet</h3><p>They will appear here once they are added to the funding directory.</p></div><% } %>
+    </section>
+  </main>
+  <footer class="platform-footer">Donors and Funding Opportunity · Comboni Missionaries</footer>
+</body>
+</html>

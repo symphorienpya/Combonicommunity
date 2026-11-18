@@ -3,7 +3,10 @@ require('dotenv').config();
 const express = require('express');
 const session = require('express-session');
 const { createClient } = require('@supabase/supabase-js');
+const ExcelJS = require('exceljs');
+const multer = require('multer');
 const path = require('path');
+const { Readable } = require('stream');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -19,180 +22,412 @@ const adminClient = supabaseReady && process.env.SUPABASE_SERVICE_ROLE_KEY
     })
   : null;
 
+const RECORD_FIELDS = [
+  'id', 'record_type', 'name', 'church_status', 'organisation_type', 'headquarters',
+  'primary_category', 'also_funds', 'comboni_projects', 'case_relevant', 'ist_relevant',
+  'fit', 'description', 'projects_funded', 'grant_amounts', 'funding_priorities',
+  'requirements_eligibility', 'application_procedure', 'deadlines_cycle', 'next_deadline',
+  'contacts', 'website', 'most_relevant_for', 'notes_tips', 'source', 'where_it_appears',
+  'countries_funded', 'sectors', 'status', 'tags_check'
+];
+const RECORD_TEXT_FIELDS = RECORD_FIELDS.filter((field) => ![
+  'comboni_projects', 'case_relevant', 'ist_relevant', 'countries_funded', 'sectors'
+].includes(field));
+const CATEGORIES = ['Pastoral', 'Development', 'Charity', 'Emergency'];
+const RECORD_TYPES = ['Funder', 'Fellowship / Award', 'Search platform'];
+const CHURCH_STATUSES = ['Church / faith-based', 'Non-church'];
+const FITS = ['High', 'Medium', 'Low'];
+const RECORD_STATUSES = ['Active', 'To verify', 'Closed'];
+const SECTORS = [
+  'education', 'health', 'water & sanitation', 'agriculture & food security',
+  'livelihoods & entrepreneurship', 'youth & children', 'women & gender',
+  'peace/justice/human rights', 'emergency & humanitarian', 'pastoral & formation',
+  'environment & climate', 'digital & innovation', 'infrastructure & construction',
+  'research & networks', 'funding search tools'
+];
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }
+});
+
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 if (process.env.NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
   throw new Error('SESSION_SECRET must be set in production.');
 }
-app.use(express.json({ limit: '20kb' }));
-app.use('/api', (req, res, next) => {
-  if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && !req.is('application/json')) {
-    return res.status(415).json({ error: 'API changes must use application/json.' });
-  }
-  next();
-});
+app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(session({
   name: 'comboni.sid',
   secret: process.env.SESSION_SECRET || 'development-only-change-me',
   resave: false,
   saveUninitialized: false,
-  cookie: { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 1000 * 60 * 60 * 8 }
+  cookie: {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 1000 * 60 * 60 * 8
+  }
 }));
 
-const countries = [
-  'Brazil', 'Central African Republic', 'Chad', 'Congo', 'DR Congo',
-  'Democratic Republic of the Congo', 'Ecuador', 'Egypt', 'Eritrea', 'Ethiopia', 'Kenya', 'Lebanon', 'Malawi',
-  'Mozambique', 'Not in source', 'Peru', 'South Africa', 'South Sudan',
-  'Sudan', 'Togo', 'Uganda', 'Zambia'
-];
+function asyncRoute(handler) {
+  return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
 
-const sampleOpportunities = [
-  { id: 'opp-01', title: 'Girls’ Learning & Leadership Initiative', organization: 'Comboni Missionaries · Kenya', country: 'Kenya', category: 'Education', type: 'Grant', amount: '$48,000', deadline: '2027-01-18', description: 'Expand safe, inclusive learning and mentorship for girls in underserved communities.', tags: ['Education', 'Youth'], icon: '✳', color: 'lilac' },
-  { id: 'opp-02', title: 'Community Water & Resilience Fund', organization: 'Comboni Development Office · South Sudan', country: 'South Sudan', category: 'Development', type: 'Project', amount: '$75,000', deadline: '2027-02-02', description: 'Support locally led access to clean water and climate-resilient livelihoods.', tags: ['Climate', 'Community'], icon: '◉', color: 'mint' },
-  { id: 'opp-03', title: 'Pastoral Care in Displacement Settings', organization: 'Comboni Missionaries · DR Congo', country: 'DR Congo', category: 'Pastoral', type: 'Partnership', amount: 'Up to $32,000', deadline: '2027-01-29', description: 'Partner with experienced teams providing compassionate, community-rooted pastoral care.', tags: ['Pastoral', 'Partnership'], icon: '✧', color: 'peach' },
-  { id: 'opp-04', title: 'Women’s Cooperative Growth Programme', organization: 'Comboni Social Services · Uganda', country: 'Uganda', category: 'Development', type: 'Grant', amount: '$25,000', deadline: '2027-02-14', description: 'Help women-led cooperatives build sustainable income and stronger local markets.', tags: ['Women', 'Enterprise'], icon: '⌘', color: 'blue' },
-  { id: 'opp-05', title: 'Emergency Family Food Security', organization: 'Comboni Missionaries · Chad', country: 'Chad', category: 'Emergency', type: 'Emergency', amount: '$60,000', deadline: '2026-12-10', description: 'Deliver urgent food assistance and practical nutrition support to displaced families.', tags: ['Emergency', 'Food security'], icon: '＋', color: 'peach' },
-  { id: 'opp-06', title: 'Young Community Innovators Fellowship', organization: 'Comboni Network · Brazil', country: 'Brazil', category: 'Education', type: 'Fellowship', amount: '$12,000', deadline: '2027-03-10', description: 'A practical fellowship for young leaders creating lasting change in their communities.', tags: ['Fellowship', 'Youth'], icon: '✦', color: 'lilac' },
-  { id: 'opp-07', title: 'Community Health & Family Support', organization: 'Comboni Missionaries · Malawi', country: 'Malawi', category: 'Charity', type: 'Grant', amount: '$18,000', deadline: '2027-04-12', description: 'Support locally led care, family wellbeing and practical assistance for vulnerable households.', tags: ['Charity', 'Community'], icon: '♡', color: 'peach' }
-];
+function safeJson(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
 
-function hasText(...values) {
-  return values.every((value) => typeof value === 'string' && value.trim().length > 0);
+function respondUnauthenticated(req, res) {
+  if (req.path.startsWith('/api/')) {
+    return res.status(401).json({ error: 'Please sign in to continue.' });
+  }
+  return res.redirect('/login');
 }
 
 function requireSupabase(req, res, next) {
-  if (!supabaseReady) return res.status(503).json({ error: 'Supabase is not configured. Add the required environment variables and try again.' });
+  if (!supabaseReady) {
+    return res.status(503).json({ error: 'Supabase is not configured. Contact the administrator.' });
+  }
   next();
 }
 
 function requireUser(req, res, next) {
-  if (!req.session.user) return res.status(401).json({ error: 'Please sign in to continue.' });
-  if (req.session.user.must_change_password && req.path !== '/api/auth/change-password') {
-    return res.status(403).json({ error: 'Change your temporary password before continuing.' });
+  if (!req.session.user || !req.session.accessToken || !req.session.refreshToken) {
+    return respondUnauthenticated(req, res);
   }
-  if (!supabaseReady || !req.session.accessToken || !req.session.refreshToken) {
-    return res.status(401).json({ error: 'Your session has expired. Please sign in again.' });
-  }
+  if (!supabaseReady) return res.status(503).send('Supabase is not configured.');
+
   const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
     auth: { autoRefreshToken: false, persistSession: false }
   });
   client.auth.setSession({
     access_token: req.session.accessToken,
     refresh_token: req.session.refreshToken
-  }).then(({ data, error }) => {
+  }).then(async ({ data, error }) => {
     if (error || !data.session) {
-      return req.session.destroy(() => res.status(401).json({ error: 'Your session has expired. Please sign in again.' }));
+      return req.session.destroy(() => respondUnauthenticated(req, res));
     }
+
+    const { data: profile, error: profileError } = await client.from('profiles')
+      .select('id,email,full_name,role,is_active')
+      .eq('id', req.session.user.id)
+      .maybeSingle();
+    if (profileError) {
+      console.error('Unable to verify member account:', profileError.message);
+      return res.status(503).send('We could not verify your account. Please try again.');
+    }
+    if (!profile || !profile.is_active || !['admin', 'member'].includes(profile.role)) {
+      return req.session.destroy(() => {
+        res.clearCookie('comboni.sid');
+        res.status(403).send('This account is inactive or is not authorized to use this platform.');
+      });
+    }
+
     req.session.accessToken = data.session.access_token;
     req.session.refreshToken = data.session.refresh_token;
+    req.session.user = profile;
     req.db = client;
     next();
   }).catch((error) => {
     console.error('Unable to restore authenticated session:', error.message);
-    res.status(500).json({ error: 'Unable to verify your session. Please try again.' });
+    res.status(500).send('Unable to verify your session. Please try again.');
   });
 }
 
 function requireRole(...roles) {
-  return (req, res, next) => {
-    requireUser(req, res, () => {
-      if (!roles.includes(req.session.user.role)) return res.status(403).json({ error: 'You do not have permission to do that.' });
-      next();
-    });
-  };
-}
-
-function requireDashboardRole(...roles) {
-  return (req, res, next) => {
-    if (!req.session.user) return res.redirect('/login');
-    if (req.session.user.must_change_password) return res.redirect('/login?password=change');
-    if (!roles.includes(req.session.user.role)) return res.redirect('/dashboard');
-    res.set('Cache-Control', 'no-store');
+  return (req, res, next) => requireUser(req, res, () => {
+    if (!roles.includes(req.session.user.role)) {
+      if (req.path.startsWith('/api/')) {
+        return res.status(403).json({ error: 'You do not have permission to do that.' });
+      }
+      return res.status(403).render('error', {
+        user: req.session.user,
+        message: 'You do not have permission to view this page.'
+      });
+    }
     next();
-  };
+  });
 }
 
-function dashboardPath(role) {
-  return {
-    admin: '/dashboard/admin',
-    donor: '/dashboard/donor',
-    user: '/dashboard/user'
-  }[role] || '/';
-}
-
-function database(req) {
+function db(req) {
   return req.db || supabase;
 }
 
-function asyncRoute(handler) {
-  return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+function splitList(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
+  if (typeof value !== 'string' || !value.trim()) return [];
+  return value.split(/[;|,]/).map((item) => item.trim()).filter(Boolean);
 }
 
-function getRecordType(type) {
-  const normalizedType = typeof type === 'string' ? type.toLowerCase() : '';
-  if (normalizedType.includes('fellowship') || normalizedType.includes('award')) return 'fellowship';
-  if (normalizedType.includes('search platform')) return 'platform';
-  return 'funder';
+function parseBoolean(value, field) {
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false' || value === '' || value === undefined || value === null) return false;
+  throw new Error(`${field} must be true or false.`);
 }
 
-function withRecordType(opportunity) {
-  return { ...opportunity, recordType: getRecordType(opportunity.type) };
+function normalizeDate(value) {
+  if (value === '' || value === null || value === undefined) return null;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const date = new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000);
+    return date.toISOString().slice(0, 10);
+  }
+  const text = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const date = new Date(`${text}T00:00:00Z`);
+    return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text ? null : text;
+  }
+  const excelDate = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  if (excelDate) {
+    const date = new Date(Date.UTC(Number(excelDate[3]), Number(excelDate[1]) - 1, Number(excelDate[2])));
+    if (date.getUTCFullYear() === Number(excelDate[3])
+        && date.getUTCMonth() === Number(excelDate[1]) - 1
+        && date.getUTCDate() === Number(excelDate[2])) {
+      return date.toISOString().slice(0, 10);
+    }
+  }
+  return null;
 }
 
-function getOpportunityCounts(opportunities) {
-  const counts = {
-    all: opportunities.length,
-    funder: 0,
-    fellowship: 0,
-    platform: 0,
-    pastoral: 0,
-    development: 0,
-    charity: 0,
-    emergency: 0
+function recordFromInput(input, actorId, idOverride) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('Provide a funding record to save.');
+  }
+  const id = String(idOverride || input.id || '').trim();
+  const name = String(input.name || '').trim();
+  const recordType = String(input.record_type || '').trim();
+  const churchStatus = String(input.church_status || '').trim();
+  const category = String(input.primary_category || '').trim();
+  const status = String(input.status || 'Active').trim();
+  const fit = String(input.fit || '').trim();
+  const deadline = normalizeDate(input.next_deadline);
+  if (!id || id.length > 100) throw new Error('Each record needs an ID of at most 100 characters.');
+  if (!name) throw new Error(`Record ${id} is missing a name.`);
+  if (!RECORD_TYPES.includes(recordType)) throw new Error(`Record ${id} has an invalid record_type.`);
+  if (!CHURCH_STATUSES.includes(churchStatus)) throw new Error(`Record ${id} has an invalid church_status.`);
+  if (!CATEGORIES.includes(category)) throw new Error(`Record ${id} has an invalid primary_category.`);
+  if (fit && !FITS.includes(fit)) throw new Error(`Record ${id} has an invalid fit.`);
+  if (!RECORD_STATUSES.includes(status)) throw new Error(`Record ${id} has an invalid status.`);
+  if (input.next_deadline && !deadline) throw new Error(`Record ${id} has an invalid next_deadline.`);
+
+  const website = String(input.website || '').trim();
+  if (website) {
+    let url;
+    try { url = new URL(website); } catch { throw new Error(`Record ${id} has an invalid website URL.`); }
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      throw new Error(`Record ${id} website must use HTTP or HTTPS.`);
+    }
+  }
+
+  const record = {
+    id,
+    name,
+    record_type: recordType,
+    church_status: churchStatus,
+    primary_category: category,
+    comboni_projects: parseBoolean(input.comboni_projects, 'comboni_projects'),
+    case_relevant: parseBoolean(input.case_relevant, 'case_relevant'),
+    ist_relevant: parseBoolean(input.ist_relevant, 'ist_relevant'),
+    fit: fit || null,
+    status,
+    tags_check: String(input.tags_check === undefined ? 'Auto-filled - verify' : input.tags_check).trim(),
+    countries_funded: splitList(input.countries_funded),
+    sectors: splitList(input.sectors),
+    next_deadline: deadline,
+    website: website || null,
+    updated_at: new Date().toISOString(),
+    updated_by: actorId
   };
-  opportunities.forEach((opportunity) => {
-    counts[opportunity.recordType] += 1;
-    const category = String(opportunity.category || '').toLowerCase();
-    if (Object.hasOwn(counts, category)) counts[category] += 1;
+  RECORD_TEXT_FIELDS.forEach((field) => {
+    if (!['id', 'name', 'record_type', 'church_status', 'primary_category', 'fit', 'status', 'tags_check', 'next_deadline', 'website'].includes(field)) {
+      record[field] = String(input[field] || '').trim() || null;
+    }
   });
-  return counts;
+  return record;
 }
 
-async function loadOpportunities() {
-  if (!supabaseReady) return sampleOpportunities.map(withRecordType);
-  const { data, error } = await supabase.from('opportunities')
-    .select('id,title,organization,country,category,type,amount,deadline,description,tags')
-    .eq('status', 'published')
+async function loadRecords(req) {
+  const results = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await db(req).from('records')
+      .select('*')
+      .order('name', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw new Error(`Unable to load funding records: ${error.message}`);
+    results.push(...(data || []));
+    if (!data || data.length < pageSize) return results;
+  }
+}
+
+async function loadAuthUsers() {
+  if (!adminClient) return [];
+  const users = [];
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw new Error(`Unable to load invitation status: ${error.message}`);
+    users.push(...(data.users || []));
+    if (!data.users || data.users.length < 1000) return users;
+  }
+}
+
+async function loadFavouriteIds(req) {
+  const { data, error } = await db(req).from('favourites')
+    .select('record_id')
+    .eq('user_id', req.session.user.id)
     .order('created_at', { ascending: false });
-  if (error) {
-    throw new Error(`Unable to load published opportunities: ${error.message}`);
-  }
-  return (data || []).map(withRecordType);
+  if (error) throw new Error(`Unable to load favourites: ${error.message}`);
+  return new Set((data || []).map((item) => item.record_id));
 }
 
-app.get('/', async (req, res) => {
-  if (req.query.login === '1') return res.redirect('/login');
-  if (req.query.password === 'change') return res.redirect('/login?password=change');
-  try {
-    const opportunities = await loadOpportunities();
-    res.render('index', {
-      opportunities,
-      opportunityCounts: getOpportunityCounts(opportunities),
-      countries,
-      user: req.session.user || null,
-      supabaseConfigured: supabaseReady
-    });
-  } catch (error) {
-    console.error(error.message);
-    res.status(503).render('error', { message: 'We could not load the latest opportunities. Please try again in a moment.' });
+function filterRecords(records, query) {
+  const q = String(query.q || '').trim().toLowerCase();
+  const fitOrder = { High: 0, Medium: 1, Low: 2 };
+  const filtered = records.filter((record) => {
+    if (q && ![
+      record.id, record.name, record.description, record.organisation_type,
+      record.headquarters, record.funding_priorities, record.requirements_eligibility,
+      ...(record.countries_funded || []), ...(record.sectors || [])
+    ].some((value) => String(value || '').toLowerCase().includes(q))) return false;
+    if (query.record_type && record.record_type !== query.record_type) return false;
+    if (query.primary_category && record.primary_category !== query.primary_category) return false;
+    if (query.church_status && record.church_status !== query.church_status) return false;
+    if (query.country && !(record.countries_funded || []).includes(query.country)) return false;
+    if (query.sector && !(record.sectors || []).includes(query.sector)) return false;
+    if (query.fit && record.fit !== query.fit) return false;
+    if (query.status && record.status !== query.status) return false;
+    if (['true', 'false'].includes(query.comboni_projects)
+        && record.comboni_projects !== (query.comboni_projects === 'true')) return false;
+    if (['true', 'false'].includes(query.case_relevant)
+        && record.case_relevant !== (query.case_relevant === 'true')) return false;
+    if (['true', 'false'].includes(query.ist_relevant)
+        && record.ist_relevant !== (query.ist_relevant === 'true')) return false;
+    return true;
+  });
+  if (query.sort === 'name') filtered.sort((a, b) => a.name.localeCompare(b.name));
+  else if (query.sort === 'deadline') filtered.sort((a, b) => {
+    if (!a.next_deadline) return b.next_deadline ? 1 : a.name.localeCompare(b.name);
+    if (!b.next_deadline) return -1;
+    return a.next_deadline.localeCompare(b.next_deadline) || a.name.localeCompare(b.name);
+  });
+  else if (query.sort === 'fit') filtered.sort((a, b) =>
+    (fitOrder[a.fit] ?? 3) - (fitOrder[b.fit] ?? 3) || a.name.localeCompare(b.name));
+  return filtered;
+}
+
+async function parseWorkbook(buffer, extension) {
+  const workbook = new ExcelJS.Workbook();
+  if (extension === '.csv') {
+    await workbook.csv.read(Readable.from([buffer]));
+  } else {
+    await workbook.xlsx.load(buffer);
   }
-});
+  const worksheet = workbook.worksheets[0];
+  if (!worksheet) throw new Error('The uploaded file does not contain a worksheet.');
+  if (worksheet.columnCount > 200) throw new Error('Import files may contain at most 200 columns.');
+  const matrix = [];
+  let exceedsRowLimit = false;
+  worksheet.eachRow({ includeEmpty: false }, (row) => {
+    if (matrix.length >= 5001) {
+      exceedsRowLimit = true;
+      return;
+    }
+    matrix.push(Array.from({ length: worksheet.columnCount }, (_, index) => {
+      const value = row.getCell(index + 1).value;
+      if (value instanceof Date || typeof value !== 'object' || value === null) return value ?? '';
+      if ('result' in value) return value.result ?? '';
+      if ('text' in value) return value.text;
+      return '';
+    }));
+  });
+  if (exceedsRowLimit) throw new Error('Import files may contain at most 5,000 data rows.');
+  if (!matrix.length) throw new Error('The uploaded file is empty.');
+  const headers = matrix[0].map((header) => String(header || '').trim());
+  if (!headers.some(Boolean)) throw new Error('The first row must contain column headers.');
+  if (headers.some((header) => !header) || new Set(headers).size !== headers.length) {
+    throw new Error('Column headers must be non-empty and unique.');
+  }
+  const rows = matrix.slice(1).filter((row) => row.some((value) => String(value ?? '').trim() !== ''));
+  if (rows.length > 5000) throw new Error('Import files may contain at most 5,000 data rows.');
+  return { headers, rows };
+}
+
+function mapImportRows(headers, rows, mapping, actorId) {
+  const selected = mapping && typeof mapping === 'object' ? mapping : {};
+  const normalizedMapping = {};
+  RECORD_FIELDS.forEach((field) => {
+    const header = selected[field] || (headers.includes(field) ? field : '');
+    if (header && !headers.includes(header)) throw new Error(`Unknown source column selected for ${field}.`);
+    normalizedMapping[field] = header;
+  });
+  if (!normalizedMapping.id) throw new Error('Map the id field to a source column before importing.');
+
+  const ids = new Set();
+  return rows.map((row, index) => {
+    const values = {};
+    RECORD_FIELDS.forEach((field) => {
+      const source = normalizedMapping[field];
+      if (source) values[field] = row[headers.indexOf(source)];
+    });
+    if (!normalizedMapping.tags_check || !String(values.tags_check || '').trim()) {
+      values.tags_check = 'Auto-filled - verify';
+    }
+    const record = recordFromInput(values, actorId);
+    if (ids.has(record.id)) throw new Error(`The import contains duplicate ID ${record.id}.`);
+    ids.add(record.id);
+    return record;
+  });
+}
+
+function csvEscape(value) {
+  let text = Array.isArray(value) ? value.join('|') : String(value ?? '');
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+app.get('/', requireUser, asyncRoute(async (req, res) => {
+  const [records, favouriteIds] = await Promise.all([
+    loadRecords(req),
+    loadFavouriteIds(req)
+  ]);
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const deadlineLimit = new Date(`${todayKey}T00:00:00Z`);
+  deadlineLimit.setUTCDate(deadlineLimit.getUTCDate() + 60);
+  const deadlineLimitKey = deadlineLimit.toISOString().slice(0, 10);
+  const upcomingDeadlines = records
+    .filter((record) => record.status !== 'Closed'
+      && record.next_deadline && record.next_deadline >= todayKey && record.next_deadline <= deadlineLimitKey)
+    .sort((a, b) => a.next_deadline.localeCompare(b.next_deadline))
+    .slice(0, 6);
+  const recentRecords = [...records]
+    .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
+    .slice(0, 6);
+  const categoryCounts = Object.fromEntries(CATEGORIES.map((category) => [
+    category,
+    records.filter((record) => record.primary_category === category).length
+  ]));
+  const homeStats = {
+    records: records.length,
+    funders: records.filter((record) => record.record_type === 'Funder').length,
+    highFit: records.filter((record) => record.fit === 'High').length,
+    favouriteCount: favouriteIds.size
+  };
+  res.set('Cache-Control', 'no-store');
+  res.render('home', {
+    user: req.session.user,
+    homeStats,
+    favouriteIds,
+    categoryCounts,
+    recentRecords,
+    upcomingDeadlines
+  });
+}));
+app.get('/register', (req, res) => res.redirect('/login?invite=1'));
 
 app.get('/login', (req, res) => {
-  if (req.session.user && !req.session.user.must_change_password) {
-    return res.redirect(dashboardPath(req.session.user.role));
-  }
+  if (req.session.user && !req.session.user.must_change_password) return res.redirect('/');
   res.set('Cache-Control', 'no-store');
   res.render('login', {
     user: req.session.user || null,
@@ -201,144 +436,174 @@ app.get('/login', (req, res) => {
   });
 });
 
-app.get('/register', (req, res) => {
-  if (req.session.user) {
-    return res.redirect(req.session.user.must_change_password ? '/login?password=change' : dashboardPath(req.session.user.role));
-  }
-  res.render('register', { supabaseConfigured: supabaseReady });
-});
-
-app.get('/dashboard', (req, res) => {
-  if (!req.session.user) return res.redirect('/login');
-  if (req.session.user.must_change_password) return res.redirect('/login?password=change');
-  res.redirect(dashboardPath(req.session.user.role));
-});
-
-app.get('/dashboard/admin', requireDashboardRole('admin'), (req, res) => {
-  res.render('admin-dashboard', { user: req.session.user });
-});
-
-app.get('/dashboard/donor', requireDashboardRole('donor'), (req, res) => {
-  res.render('donor-dashboard', { user: req.session.user });
-});
-
-app.get('/dashboard/donner', (req, res) => res.redirect('/dashboard/donor'));
-
-app.get('/dashboard/user', requireDashboardRole('user'), (req, res) => {
-  res.render('user-dashboard', { user: req.session.user });
-});
-
-app.get('/api/opportunities', async (req, res) => {
+app.get('/funding', requireUser, asyncRoute(async (req, res) => {
+  const [allRecords, favouriteIds] = await Promise.all([
+    loadRecords(req),
+    loadFavouriteIds(req)
+  ]);
+  const records = filterRecords(allRecords, req.query);
+  const countries = [...new Set(allRecords.flatMap((record) => record.countries_funded || []))].sort();
+  const sectors = [...new Set(allRecords.flatMap((record) => record.sectors || []))].sort();
   res.set('Cache-Control', 'no-store');
-  try {
-    res.json({ opportunities: await loadOpportunities() });
-  } catch (error) {
-    console.error(error.message);
-    res.status(503).json({ error: 'We could not load the latest opportunities. Please try again.' });
-  }
-});
-
-const opportunityStreamClients = new Set();
-let opportunityRealtimeChannel = null;
-let opportunityRealtimeStatus = supabaseReady ? 'connecting' : 'demo';
-
-function sendOpportunityStreamEvent(eventName, payload) {
-  const message = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-  opportunityStreamClients.forEach((client) => {
-    if (client.destroyed || client.writableEnded) {
-      opportunityStreamClients.delete(client);
-      return;
-    }
-    client.write(message);
-  });
-}
-
-function connectOpportunityRealtime() {
-  if (!supabaseReady || opportunityRealtimeChannel) return;
-  opportunityRealtimeChannel = supabase.channel('public-opportunities-sidebar')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'opportunities' }, async () => {
-      try {
-        sendOpportunityStreamEvent('opportunities', { opportunities: await loadOpportunities() });
-      } catch (error) {
-        console.error('Unable to broadcast updated opportunities:', error.message);
-        sendOpportunityStreamEvent('status', { state: 'error' });
-      }
-    })
-    .subscribe((status, error) => {
-      if (status === 'SUBSCRIBED') {
-        opportunityRealtimeStatus = 'live';
-      } else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) {
-        opportunityRealtimeStatus = 'reconnecting';
-        console.error('Opportunity realtime subscription status:', status, error?.message || '');
-      }
-      sendOpportunityStreamEvent('status', { state: opportunityRealtimeStatus });
-    });
-}
-
-app.get('/api/opportunities/stream', (req, res) => {
-  res.set({
-    'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
-    Connection: 'keep-alive',
-    'X-Accel-Buffering': 'no'
-  });
-  res.flushHeaders();
-  res.write(`event: status\ndata: ${JSON.stringify({ state: opportunityRealtimeStatus })}\n\n`);
-  opportunityStreamClients.add(res);
-  connectOpportunityRealtime();
-
-  const keepAlive = setInterval(() => res.write(': keep-alive\n\n'), 25000);
-  req.on('close', () => {
-    clearInterval(keepAlive);
-    opportunityStreamClients.delete(res);
-  });
-});
-
-app.post('/api/auth/signup', requireSupabase, asyncRoute(async (req, res) => {
-  const { email, password, fullName, country } = req.body;
-  if (!hasText(email, password, fullName, country) || !countries.includes(country)) {
-    return res.status(400).json({ error: 'Enter your name, email and password, and choose a listed country.' });
-  }
-  if (password.length < 8) return res.status(400).json({ error: 'Your password must be at least 8 characters.' });
-  const signupClient = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
-    auth: { autoRefreshToken: false, persistSession: false }
-  });
-  const { data, error } = await signupClient.auth.signUp({
-    email,
-    password,
-    options: { data: { full_name: fullName, country, role: 'user' } }
-  });
-  if (error) return res.status(400).json({ error: error.message });
-  res.json({
-    message: data.session
-      ? 'Your account is ready. You can sign in now.'
-      : 'Your account is ready. Check your email to confirm your address.',
-    needsConfirmation: !data.session
+  res.render('index', {
+    user: req.session.user,
+    records,
+    totalRecords: allRecords.length,
+    favouriteIds,
+    filters: req.query,
+    categories: CATEGORIES,
+    recordTypes: RECORD_TYPES,
+    churchStatuses: CHURCH_STATUSES,
+    fits: FITS,
+    statuses: RECORD_STATUSES,
+    countries,
+    sectors
   });
 }));
 
+app.get('/favourites', requireUser, asyncRoute(async (req, res) => {
+  const [records, favouriteIds] = await Promise.all([
+    loadRecords(req),
+    loadFavouriteIds(req)
+  ]);
+  const recordsById = new Map(records.map((record) => [record.id, record]));
+  const favourites = [...favouriteIds]
+    .map((id) => recordsById.get(id))
+    .filter(Boolean);
+  res.set('Cache-Control', 'no-store');
+  res.render('favourites', { user: req.session.user, records: favourites });
+}));
+
+app.get('/deadlines', requireUser, asyncRoute(async (req, res) => {
+  const records = await loadRecords(req);
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const deadlines = records
+    .filter((record) => record.status !== 'Closed' && record.next_deadline && record.next_deadline >= todayKey)
+    .sort((a, b) => a.next_deadline.localeCompare(b.next_deadline));
+  const fellowships = records.filter((record) => record.record_type === 'Fellowship / Award')
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const calendarEvents = deadlines.map((record) => ({
+    id: record.id,
+    name: record.name,
+    record_type: record.record_type,
+    primary_category: record.primary_category,
+    next_deadline: record.next_deadline
+  }));
+  res.set('Cache-Control', 'no-store');
+  res.render('deadlines', {
+    user: req.session.user,
+    deadlines,
+    fellowships,
+    calendarEvents: safeJson(calendarEvents)
+  });
+}));
+
+app.get('/records/:id', requireUser, asyncRoute(async (req, res) => {
+  const { data: record, error } = await db(req).from('records')
+    .select('*')
+    .eq('id', req.params.id)
+    .maybeSingle();
+  if (error) throw new Error(`Unable to load funding record: ${error.message}`);
+  if (!record) return res.status(404).render('error', { user: req.session.user, message: 'That funding record was not found.' });
+  const { data: similar, error: similarError } = await db(req).from('records')
+    .select('id,name,record_type,primary_category,fit,headquarters,countries_funded,sectors')
+    .eq('primary_category', record.primary_category)
+    .neq('id', record.id)
+    .limit(5);
+  if (similarError) throw new Error(`Unable to load related records: ${similarError.message}`);
+  const related = (similar || []).sort((a, b) =>
+    Number((b.sectors || []).some((sector) => (record.sectors || []).includes(sector)))
+    - Number((a.sectors || []).some((sector) => (record.sectors || []).includes(sector))));
+  const [favouriteResult, noteResult] = await Promise.all([
+    db(req).from('favourites').select('record_id')
+      .eq('user_id', req.session.user.id).eq('record_id', record.id).maybeSingle(),
+    db(req).from('private_notes').select('note')
+      .eq('user_id', req.session.user.id).eq('record_id', record.id).maybeSingle()
+  ]);
+  if (favouriteResult.error) throw new Error(`Unable to load favourite state: ${favouriteResult.error.message}`);
+  if (noteResult.error) throw new Error(`Unable to load private note: ${noteResult.error.message}`);
+  res.set('Cache-Control', 'no-store');
+  res.render('record', {
+    user: req.session.user,
+    record,
+    similar: related,
+    isFavourite: Boolean(favouriteResult.data),
+    privateNote: noteResult.data?.note || ''
+  });
+}));
+
+app.get('/admin', requireRole('admin'), asyncRoute(async (req, res) => {
+  const [records, profilesResult, authUsers] = await Promise.all([
+    loadRecords(req),
+    db(req).from('profiles').select('id,email,full_name,role,is_active,created_at').order('created_at', { ascending: false }),
+    loadAuthUsers()
+  ]);
+  if (profilesResult.error) throw new Error(`Unable to load member list: ${profilesResult.error.message}`);
+  const authUsersById = new Map(authUsers.map((authUser) => [authUser.id, authUser]));
+  const members = (profilesResult.data || []).map((member) => {
+    const authUser = authUsersById.get(member.id);
+    return {
+      ...member,
+      invitation_pending: Boolean(authUser && authUser.invited_at && !authUser.last_sign_in_at)
+    };
+  });
+  res.set('Cache-Control', 'no-store');
+  res.render('admin', {
+    user: req.session.user,
+    records,
+    members,
+    recordFields: RECORD_FIELDS,
+    sectors: SECTORS,
+    categories: CATEGORIES,
+    recordTypes: RECORD_TYPES,
+    churchStatuses: CHURCH_STATUSES,
+    fits: FITS,
+    statuses: RECORD_STATUSES,
+    jsonRecords: safeJson(records)
+  });
+}));
+
+app.get('/admin/records/export.csv', requireRole('admin'), asyncRoute(async (req, res) => {
+  const records = await loadRecords(req);
+  const lines = [
+    RECORD_FIELDS.map(csvEscape).join(','),
+    ...records.map((record) => RECORD_FIELDS.map((field) => csvEscape(record[field])).join(','))
+  ];
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="comboni-records.csv"',
+    'Cache-Control': 'no-store'
+  });
+  res.send(`\uFEFF${lines.join('\r\n')}`);
+}));
+
 app.post('/api/auth/login', requireSupabase, asyncRoute(async (req, res) => {
-  const { email, password } = req.body;
-  if (!hasText(email, password)) return res.status(400).json({ error: 'Enter your email and password.' });
-  const loginClient = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  if (!email || !password) return res.status(400).json({ error: 'Enter your email and password.' });
+  const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
     auth: { autoRefreshToken: false, persistSession: false }
   });
-  const { data, error } = await loginClient.auth.signInWithPassword({ email, password });
-  if (error) return res.status(401).json({ error: error.message });
-  const { data: profile, error: profileError } = await loginClient.from('profiles')
-    .select('id,full_name,organization,role,country,must_change_password')
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) return res.status(401).json({ error: 'Email or password is incorrect.' });
+  const { data: profile, error: profileError } = await client.from('profiles')
+    .select('id,email,full_name,role,is_active')
     .eq('id', data.user.id)
-    .single();
+    .maybeSingle();
   if (profileError) {
     console.error('Unable to load account profile:', profileError.message);
-    return res.status(500).json({ error: 'Your account profile could not be loaded. Please try again.' });
+    return res.status(503).json({ error: 'Your account could not be verified. Please try again.' });
+  }
+  if (!profile || !profile.is_active || !['admin', 'member'].includes(profile.role)) {
+    await client.auth.signOut();
+    return res.status(403).json({ error: 'Your account is not active or is not authorized to use this platform.' });
   }
   req.session.regenerate((sessionError) => {
     if (sessionError) {
       console.error('Unable to rotate session after sign-in:', sessionError.message);
       return res.status(500).json({ error: 'Unable to start your session. Please try again.' });
     }
-    req.session.user = { id: data.user.id, email: data.user.email, ...profile };
+    req.session.user = profile;
     req.session.accessToken = data.session.access_token;
     req.session.refreshToken = data.session.refresh_token;
     req.session.save((saveError) => {
@@ -346,7 +611,7 @@ app.post('/api/auth/login', requireSupabase, asyncRoute(async (req, res) => {
         console.error('Unable to save signed-in session:', saveError.message);
         return res.status(500).json({ error: 'Unable to save your session. Please try again.' });
       }
-      res.json({ user: req.session.user, redirect: dashboardPath(req.session.user.role) });
+      res.json({ user: profile, redirect: profile.role === 'admin' ? '/admin' : '/' });
     });
   });
 }));
@@ -359,173 +624,182 @@ app.post('/api/auth/logout', (req, res) => {
   });
 });
 
-app.post('/api/auth/change-password', requireSupabase, requireUser, asyncRoute(async (req, res) => {
-  const { password } = req.body;
-  if (!hasText(password) || password.length < 8) return res.status(400).json({ error: 'Choose a password with at least 8 characters.' });
-  if (!adminClient) return res.status(503).json({ error: 'Password change requires the Supabase service role key. Contact the administrator.' });
-  const { error } = await database(req).auth.updateUser({ password });
+app.post('/api/records/:id/favourite', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { error } = await db(req).from('favourites').upsert({
+    user_id: req.session.user.id,
+    record_id: req.params.id
+  }, { onConflict: 'user_id,record_id', ignoreDuplicates: true });
   if (error) return res.status(400).json({ error: error.message });
-  const { error: profileError } = await adminClient.from('profiles')
-    .update({ must_change_password: false })
-    .eq('id', req.session.user.id);
-  if (profileError) return res.status(500).json({ error: 'Password changed, but your profile could not be updated. Contact the administrator.' });
-  req.session.user.must_change_password = false;
-  res.json({ message: 'Password updated.', redirect: dashboardPath(req.session.user.role) });
+  res.json({ favourited: true });
 }));
 
-app.post('/api/opportunities', requireSupabase, requireRole('donor', 'admin'), asyncRoute(async (req, res) => {
-  const { title, organization, country, category, type, amount, deadline, description } = req.body;
-  if (!hasText(title, organization, country, category, type, description)
-      || !countries.includes(country)
-      || !['Education', 'Development', 'Pastoral', 'Charity', 'Emergency'].includes(category)
-      || (amount !== undefined && amount !== null && typeof amount !== 'string')
-      || (deadline !== undefined && deadline !== null && deadline !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(deadline))) {
-    return res.status(400).json({ error: 'Complete all required opportunity details.' });
+app.delete('/api/records/:id/favourite', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { error } = await db(req).from('favourites').delete()
+    .eq('user_id', req.session.user.id)
+    .eq('record_id', req.params.id);
+  if (error) return res.status(400).json({ error: error.message });
+  res.json({ favourited: false });
+}));
+
+app.put('/api/records/:id/note', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const note = req.body && req.body.note;
+  if (typeof note !== 'string' || note.length > 5000) {
+    return res.status(400).json({ error: 'Notes must be text with at most 5,000 characters.' });
   }
-  const { data, error } = await database(req).from('opportunities').insert({
-    title: title.trim(),
-    organization: organization.trim(),
-    country,
-    category,
-    type,
-    amount: amount || null,
-    deadline: deadline || null,
-    description: description.trim(),
-    status: 'published',
-    donor_id: req.session.user.role === 'donor' ? req.session.user.id : null
-  }).select().single();
-  if (error) return res.status(400).json({ error: error.message });
-  res.status(201).json({ opportunity: data });
-}));
-
-app.post('/api/opportunities/:id/apply', requireSupabase, requireRole('user'), asyncRoute(async (req, res) => {
-  const { message = '' } = req.body;
-  const { data, error } = await database(req).from('applications').insert({
-    opportunity_id: req.params.id,
-    applicant_id: req.session.user.id,
-    message,
-    status: 'pending'
-  }).select().single();
-  if (error) return res.status(400).json({ error: error.message });
-  res.status(201).json({ application: data });
-}));
-
-app.post('/api/opportunities/:id/interest', requireSupabase, requireRole('user'), asyncRoute(async (req, res) => {
-  const { error } = await database(req).from('opportunity_interest').upsert({
-    opportunity_id: req.params.id,
-    interested_user_id: req.session.user.id
-  }, { onConflict: 'opportunity_id,interested_user_id', ignoreDuplicates: true });
-  if (error) return res.status(400).json({ error: error.message });
-  res.json({ interested: true });
-}));
-
-app.get('/api/dashboard', requireSupabase, requireUser, asyncRoute(async (req, res) => {
-  const [applicationsResult, interestsResult] = await Promise.all([
-    database(req).from('applications')
-      .select('id,opportunity_id,status,message,created_at,opportunities(id,title,country,deadline)')
-      .eq('applicant_id', req.session.user.id)
-      .order('created_at', { ascending: false }),
-    database(req).from('opportunity_interest')
-      .select('opportunity_id,created_at,opportunities!inner(id,title,country,deadline)')
-      .eq('interested_user_id', req.session.user.id)
-  ]);
-  if (applicationsResult.error) return res.status(400).json({ error: applicationsResult.error.message });
-  if (interestsResult.error) return res.status(400).json({ error: interestsResult.error.message });
-  res.json({ applications: applicationsResult.data || [], interests: interestsResult.data || [] });
-}));
-
-app.get('/api/donor/applications', requireSupabase, requireRole('donor', 'admin'), asyncRoute(async (req, res) => {
-  let query = database(req).from('applications')
-    .select('id,status,message,created_at,profiles!applications_applicant_id_fkey(full_name,country),opportunities!inner(id,title,donor_id)')
-    .order('created_at', { ascending: false });
-  if (req.session.user.role === 'donor') query = query.eq('opportunities.donor_id', req.session.user.id);
-  const { data, error } = await query;
-  if (error) return res.status(400).json({ error: error.message });
-  res.json({ applications: data || [] });
-}));
-
-app.get('/api/donor/opportunities', requireSupabase, requireRole('donor', 'admin'), asyncRoute(async (req, res) => {
-  let query = database(req).from('opportunities')
-    .select('id,title,country,category,status,deadline,created_at')
-    .order('created_at', { ascending: false });
-  if (req.session.user.role === 'donor') query = query.eq('donor_id', req.session.user.id);
-  const { data, error } = await query;
-  if (error) return res.status(400).json({ error: error.message });
-  res.json({ opportunities: data || [] });
-}));
-
-app.get('/api/donor/interests', requireSupabase, requireRole('donor', 'admin'), asyncRoute(async (req, res) => {
-  let query = database(req).from('opportunity_interest')
-    .select('id,created_at,profiles!opportunity_interest_interested_user_id_fkey(full_name,country),opportunities!inner(id,title,donor_id)')
-    .order('created_at', { ascending: false });
-  if (req.session.user.role === 'donor') query = query.eq('opportunities.donor_id', req.session.user.id);
-  const { data, error } = await query;
-  if (error) return res.status(400).json({ error: error.message });
-  res.json({ interests: data || [] });
-}));
-
-app.patch('/api/opportunities/:id/status', requireSupabase, requireRole('donor', 'admin'), asyncRoute(async (req, res) => {
-  const { status } = req.body;
-  if (!['published', 'draft', 'closed'].includes(status)) {
-    return res.status(400).json({ error: 'Choose a valid opportunity status.' });
+  if (!note.trim()) {
+    const { error } = await db(req).from('private_notes').delete()
+      .eq('user_id', req.session.user.id)
+      .eq('record_id', req.params.id);
+    if (error) return res.status(400).json({ error: error.message });
+    return res.json({ note: '' });
   }
-  const { data, error } = await database(req).from('opportunities')
-    .update({ status, updated_at: new Date().toISOString() })
-    .eq('id', req.params.id)
-    .select('id,status')
-    .single();
+  const { data, error } = await db(req).from('private_notes').upsert({
+    user_id: req.session.user.id,
+    record_id: req.params.id,
+    note,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'user_id,record_id' }).select('note').single();
   if (error) return res.status(400).json({ error: error.message });
-  res.json({ opportunity: data });
+  res.json({ note: data.note });
 }));
 
-app.patch('/api/applications/:id', requireSupabase, requireRole('admin'), asyncRoute(async (req, res) => {
-  const { status } = req.body;
-  if (!['approved', 'declined', 'pending'].includes(status)) return res.status(400).json({ error: 'Choose a valid application status.' });
-  const { data, error } = await database(req).from('applications')
-    .update({ status })
+app.post('/api/admin/records/preview', requireRole('admin'), upload.single('file'), async (req, res, next) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'Choose a CSV or Excel file.' });
+    const extension = path.extname(req.file.originalname).toLowerCase();
+    if (!['.csv', '.xlsx'].includes(extension)) {
+      return res.status(400).json({ error: 'Upload a CSV or XLSX file.' });
+    }
+    const { headers, rows } = await parseWorkbook(req.file.buffer, extension);
+    res.json({
+      headers,
+      rows: rows.slice(0, 10).map((row) => Object.fromEntries(headers.map((header, index) => [header, row[index] ?? '']))),
+      rowCount: rows.length,
+      fields: RECORD_FIELDS
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/admin/records/import', requireRole('admin'), upload.single('file'), asyncRoute(async (req, res) => {
+  if (!adminClient) return res.status(503).json({ error: 'Set SUPABASE_SERVICE_ROLE_KEY to enable imports.' });
+  if (!req.file) return res.status(400).json({ error: 'Choose a CSV or Excel file.' });
+  const extension = path.extname(req.file.originalname).toLowerCase();
+  if (!['.csv', '.xlsx'].includes(extension)) {
+    return res.status(400).json({ error: 'Upload a CSV or XLSX file.' });
+  }
+  let mapping;
+  try {
+    mapping = JSON.parse(req.body.mapping || '{}');
+  } catch {
+    return res.status(400).json({ error: 'The column mapping is invalid.' });
+  }
+  const { headers, rows } = await parseWorkbook(req.file.buffer, extension);
+  let records;
+  try {
+    records = mapImportRows(headers, rows, mapping, req.session.user.id);
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
+  if (!records.length) return res.status(400).json({ error: 'The file does not contain any data rows.' });
+  const { error } = await adminClient.from('records').upsert(records, { onConflict: 'id' });
+  if (error) return res.status(400).json({ error: `Import failed: ${error.message}` });
+  res.json({ imported: records.length, message: `${records.length} records imported or updated.` });
+}));
+
+app.post('/api/admin/records', requireRole('admin'), asyncRoute(async (req, res) => {
+  const { record, error: validationError } = (() => {
+    try { return { record: recordFromInput(req.body, req.session.user.id) }; }
+    catch (error) { return { error: error.message }; }
+  })();
+  if (validationError) return res.status(400).json({ error: validationError });
+  const { data, error } = await db(req).from('records').insert(record).select().single();
+  if (error) return res.status(400).json({ error: error.message });
+  res.status(201).json({ record: data });
+}));
+
+app.put('/api/admin/records/:id', requireRole('admin'), asyncRoute(async (req, res) => {
+  const { record, error: validationError } = (() => {
+    try { return { record: recordFromInput(req.body, req.session.user.id, req.params.id) }; }
+    catch (error) { return { error: error.message }; }
+  })();
+  if (validationError) return res.status(400).json({ error: validationError });
+  const { data, error } = await db(req).from('records')
+    .update(record)
     .eq('id', req.params.id)
     .select()
     .single();
   if (error) return res.status(400).json({ error: error.message });
-  res.json({ application: data });
+  res.json({ record: data });
 }));
 
-app.post('/api/admin/donors', requireSupabase, requireRole('admin'), asyncRoute(async (req, res) => {
-  if (!adminClient) return res.status(503).json({ error: 'Add SUPABASE_SERVICE_ROLE_KEY to enable donor account creation.' });
-  const { email, fullName, organization, country } = req.body;
-  if (!hasText(email, fullName, organization, country) || !countries.includes(country)) {
-    return res.status(400).json({ error: 'Complete all donor account details and choose a listed country.' });
+app.delete('/api/admin/records/:id', requireRole('admin'), asyncRoute(async (req, res) => {
+  const { error } = await db(req).from('records').delete().eq('id', req.params.id);
+  if (error) return res.status(400).json({ error: error.message });
+  res.json({ deleted: req.params.id });
+}));
+
+app.post('/api/admin/members/invite', requireRole('admin'), asyncRoute(async (req, res) => {
+  if (!adminClient) return res.status(503).json({ error: 'Set SUPABASE_SERVICE_ROLE_KEY to invite members.' });
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
   }
-  const temporaryPassword = require('crypto').randomBytes(18).toString('base64url');
-  const { data, error } = await adminClient.auth.admin.createUser({
-    email,
-    password: temporaryPassword,
-    email_confirm: true,
-    user_metadata: { full_name: fullName, organization, country, role: 'donor', must_change_password: true }
-  });
+  const inviteOptions = { data: { role: 'member' } };
+  if (process.env.APP_URL) inviteOptions.redirectTo = new URL('/login', process.env.APP_URL).toString();
+  const { data, error } = await adminClient.auth.admin.inviteUserByEmail(email, inviteOptions);
   if (error) return res.status(400).json({ error: error.message });
   const { error: profileError } = await adminClient.from('profiles').upsert({
-    id: data.user.id, full_name: fullName, organization, country, role: 'donor', must_change_password: true
-  });
+    id: data.user.id,
+    email,
+    role: 'member',
+    is_active: true
+  }, { onConflict: 'id', ignoreDuplicates: true });
   if (profileError) {
-    console.error('Donor account created but profile setup failed:', profileError.message);
-    return res.status(500).json({ error: 'Donor auth account was created, but profile setup failed. Contact the administrator.' });
+    console.error('Invitation sent but member profile setup failed:', profileError.message);
+    return res.status(500).json({ error: 'The invitation was sent, but the member profile could not be initialized.' });
   }
-  res.status(201).json({
-    donor: { id: data.user.id, email },
-    temporaryPassword,
-    message: 'Share this one-time password securely. The donor must change it at first sign-in.'
-  });
+  res.status(201).json({ message: `Invitation sent to ${email}.` });
+}));
+
+app.patch('/api/admin/members/:id', requireRole('admin'), asyncRoute(async (req, res) => {
+  const isActive = req.body && req.body.is_active;
+  if (typeof isActive !== 'boolean') return res.status(400).json({ error: 'Choose an active or inactive state.' });
+  if (req.params.id === req.session.user.id && !isActive) {
+    return res.status(400).json({ error: 'You cannot deactivate your own account.' });
+  }
+  if (!adminClient) return res.status(503).json({ error: 'Set SUPABASE_SERVICE_ROLE_KEY to manage members.' });
+  const { data, error } = await adminClient.from('profiles').update({ is_active: isActive })
+    .eq('id', req.params.id).eq('role', 'member').select('id,email,is_active').maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Member not found.' });
+  res.json({ member: data });
 }));
 
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   console.error('Unhandled request error:', error.message);
-  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600 ? error.status : 500;
-  res.status(status).json({ error: status === 500 ? 'An unexpected server error occurred.' : error.message });
+  const isInvalidJson = error.type === 'entity.parse.failed';
+  const isTooLarge = error.code === 'LIMIT_FILE_SIZE' || error.type === 'entity.too.large';
+  const status = isInvalidJson ? 400 : isTooLarge ? 413 : 500;
+  if (req.path.startsWith('/api/')) {
+    const message = isInvalidJson
+      ? 'Request body must be valid JSON.'
+      : error.code === 'LIMIT_FILE_SIZE'
+      ? 'The upload exceeds the 10 MB limit.'
+      : isTooLarge
+        ? 'Request body exceeds the allowed size.'
+      : 'An unexpected server error occurred.';
+    return res.status(status).json({ error: message });
+  }
+  res.status(status).render('error', {
+    user: req.session?.user || null,
+    message: 'An unexpected error occurred. Please try again.'
+  });
 });
 
 app.listen(port, () => {
-  console.log(`Comboni Opportunity Platform listening on http://localhost:${port}`);
-  if (!supabaseReady) console.warn('Supabase is not configured; showing sample opportunities and disabling account actions.');
+  console.log(`Donors and Funding Opportunity listening on http://localhost:${port}`);
+  if (!supabaseReady) console.warn('Supabase is not configured; sign-in and funding records are unavailable.');
 });
