@@ -5,6 +5,7 @@ const session = require('express-session');
 const { createClient } = require('@supabase/supabase-js');
 const ExcelJS = require('exceljs');
 const multer = require('multer');
+const { randomUUID } = require('crypto');
 const path = require('path');
 const { Readable } = require('stream');
 
@@ -70,6 +71,49 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 }
 });
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024 }
+});
+const PROFILE_AVATAR_BUCKET = 'profile-avatars';
+
+function handleAvatarUpload(req, res, next) {
+  avatarUpload.single('avatar')(req, res, (error) => {
+    if (!error) return next();
+    if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ error: 'Profile pictures must be 2 MB or smaller.' });
+    }
+    if (error instanceof multer.MulterError) {
+      return res.status(400).json({ error: 'Choose one profile picture to upload.' });
+    }
+    next(error);
+  });
+}
+
+function getAvatarFormat(buffer) {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { extension: 'jpg', contentType: 'image/jpeg' };
+  }
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+    return { extension: 'png', contentType: 'image/png' };
+  }
+  if (buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF'
+    && buffer.toString('ascii', 8, 12) === 'WEBP') {
+    return { extension: 'webp', contentType: 'image/webp' };
+  }
+  return null;
+}
+
+async function removeProfileAvatar(req, avatarPath, context) {
+  try {
+    const { error } = await db(req).storage.from(PROFILE_AVATAR_BUCKET).remove([avatarPath]);
+    if (error) throw error;
+  } catch (error) {
+    console.error(`Unable to ${context}:`, error.message);
+    return error.message;
+  }
+  return null;
+}
 
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
@@ -147,7 +191,7 @@ function requireUser(req, res, next) {
     }
 
     const { data: profile, error: profileError } = await client.from('profiles')
-      .select('id,email,full_name,organization,country,timezone,notification_preferences,role,is_active,must_change_password')
+      .select('id,email,full_name,organization,country,timezone,notification_preferences,avatar_path,role,is_active,must_change_password')
       .eq('id', req.session.user.id)
       .maybeSingle();
     if (profileError) {
@@ -811,10 +855,103 @@ app.get('/dashboard', requireUser, asyncRoute(async (req, res) => {
   });
 }));
 
-app.get('/profile', requireUser, (req, res) => {
+app.get('/profile', requireUser, asyncRoute(async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.render('profile', { user: req.session.user });
-});
+  let avatarUrl = null;
+  if (req.session.user.avatar_path) {
+    if (!adminClient) return res.status(503).send('Profile picture access requires the Supabase service-role key.');
+    const { data, error } = await adminClient.storage.from(PROFILE_AVATAR_BUCKET)
+      .createSignedUrl(req.session.user.avatar_path, 60 * 60);
+    if (error || !data?.signedUrl) {
+      throw new Error(`Unable to load your profile picture: ${error?.message || 'No signed URL was returned.'}`);
+    }
+    avatarUrl = data.signedUrl;
+  }
+  res.render('profile', { user: req.session.user, avatarUrl });
+}));
+
+app.post('/api/profile/avatar', requireRole('member', 'admin'), handleAvatarUpload, asyncRoute(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Choose a JPEG, PNG, or WebP profile picture.' });
+  if (!adminClient) return res.status(503).json({ error: 'Profile picture uploads require the Supabase service-role key.' });
+  const format = getAvatarFormat(req.file.buffer);
+  if (!format) return res.status(400).json({ error: 'Profile pictures must be valid JPEG, PNG, or WebP images.' });
+
+  const avatarPath = `${req.session.user.id}/${randomUUID()}.${format.extension}`;
+  const { error: uploadError } = await db(req).storage.from(PROFILE_AVATAR_BUCKET).upload(
+    avatarPath,
+    req.file.buffer,
+    { contentType: format.contentType, cacheControl: '3600', upsert: false }
+  );
+  if (uploadError) return res.status(400).json({ error: `Unable to upload profile picture: ${uploadError.message}` });
+
+  const { data: signedUrl, error: signedUrlError } = await adminClient.storage
+    .from(PROFILE_AVATAR_BUCKET).createSignedUrl(avatarPath, 60 * 60);
+  if (signedUrlError || !signedUrl?.signedUrl) {
+    const cleanupError = await removeProfileAvatar(req, avatarPath, 'remove an unlinked profile picture');
+    return res.status(503).json({
+      error: `Unable to prepare your profile picture: ${signedUrlError?.message || 'No signed URL was returned.'}`,
+      ...(cleanupError ? { warning: 'The uploaded image could not be removed; contact the administrator.' } : {})
+    });
+  }
+
+  const { data: profile, error: profileError } = await adminClient.from('profiles')
+    .update({ avatar_path: avatarPath })
+    .eq('id', req.session.user.id)
+    .select('avatar_path')
+    .maybeSingle();
+  if (profileError || !profile) {
+    const cleanupError = await removeProfileAvatar(req, avatarPath, 'clean up an unlinked profile picture');
+    if (profileError) {
+      return res.status(503).json({
+        error: `The picture uploaded, but your profile could not be updated: ${profileError.message}`,
+        ...(cleanupError ? { warning: 'The uploaded image could not be removed; contact the administrator.' } : {})
+      });
+    }
+    return res.status(404).json({
+      error: 'Your profile could not be found.',
+      ...(cleanupError ? { warning: 'The uploaded image could not be removed; contact the administrator.' } : {})
+    });
+  }
+
+  const previousPath = req.session.user.avatar_path;
+  req.session.user.avatar_path = profile.avatar_path;
+  const cleanupError = previousPath
+    ? await removeProfileAvatar(req, previousPath, 'remove the previous profile picture')
+    : null;
+  const auditWarning = await writeAuditEvent(req.session.user.id, 'profile_picture_updated', 'profile', req.session.user.id);
+  const warnings = [];
+  if (cleanupError) warnings.push('Your new picture is saved, but the previous image could not be removed.');
+  if (auditWarning) warnings.push(auditWarning);
+  res.json({
+    avatar_url: signedUrl.signedUrl,
+    ...(warnings.length ? { warning: warnings.join(' ') } : {})
+  });
+}));
+
+app.delete('/api/profile/avatar', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  if (!adminClient) return res.status(503).json({ error: 'Profile picture removal requires the Supabase service-role key.' });
+  const previousPath = req.session.user.avatar_path;
+  if (!previousPath) return res.json({ deleted: false });
+
+  const { data: profile, error } = await adminClient.from('profiles')
+    .update({ avatar_path: null })
+    .eq('id', req.session.user.id)
+    .select('id')
+    .maybeSingle();
+  if (error) return res.status(503).json({ error: `Unable to remove your profile picture: ${error.message}` });
+  if (!profile) return res.status(404).json({ error: 'Your profile could not be found.' });
+
+  req.session.user.avatar_path = null;
+  const cleanupError = await removeProfileAvatar(req, previousPath, 'remove a deleted profile picture');
+  const auditWarning = await writeAuditEvent(req.session.user.id, 'profile_picture_removed', 'profile', req.session.user.id);
+  const warnings = [];
+  if (cleanupError) warnings.push('Your picture was removed from your profile, but its stored file could not be deleted.');
+  if (auditWarning) warnings.push(auditWarning);
+  res.json({
+    deleted: true,
+    ...(warnings.length ? { warning: warnings.join(' ') } : {})
+  });
+}));
 
 app.get('/messages', requireUser, asyncRoute(async (req, res) => {
   if (!adminClient) return res.status(503).send('Messaging requires the Supabase service-role key.');

@@ -20,6 +20,7 @@ alter table public.profiles add column if not exists is_active boolean not null 
 alter table public.profiles add column if not exists must_change_password boolean not null default false;
 alter table public.profiles add column if not exists timezone text not null default 'UTC';
 alter table public.profiles add column if not exists notification_preferences jsonb not null default '{"in_app": true, "email": false}'::jsonb;
+alter table public.profiles add column if not exists avatar_path text;
 update public.profiles p
 set email = coalesce(u.email, '')
 from auth.users u
@@ -291,6 +292,20 @@ create table if not exists public.schema_migrations (
   version text primary key,
   applied_at timestamptz not null default now()
 );
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'profile-avatars',
+  'profile-avatars',
+  false,
+  2097152,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+  set name = excluded.name,
+      public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
 
 create index if not exists records_type_category_idx on public.records (record_type, primary_category);
 create index if not exists records_deadline_idx on public.records (next_deadline) where next_deadline is not null;
@@ -682,6 +697,23 @@ alter table public.saved_searches enable row level security;
 alter table public.audit_logs enable row level security;
 alter table public.schema_migrations enable row level security;
 
+drop policy if exists "Active members upload their own profile avatars" on storage.objects;
+create policy "Active members upload their own profile avatars"
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'profile-avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and public.is_active_member()
+  );
+drop policy if exists "Active members delete their own profile avatars" on storage.objects;
+create policy "Active members delete their own profile avatars"
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'profile-avatars'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and public.is_active_member()
+  );
+
 drop policy if exists "Active members can view profiles" on public.profiles;
 create policy "Active members can view profiles"
   on public.profiles for select to authenticated
@@ -984,6 +1016,6 @@ end;
 $$;
 -- Bootstrap the initial administrator with `npm run create-admin` after applying this schema.
 insert into public.schema_migrations (version)
-values ('20261201_platform_features')
+values ('20261201_platform_features'), ('20261201_profile_avatars')
 on conflict (version) do nothing;
 notify pgrst, 'reload schema';
