@@ -56,14 +56,14 @@
     setText('[data-stat="applications"]', applications.length);
     setText('[data-stat="pending"]', applications.filter((application) => application.status === 'pending').length);
     if (!applications.length) {
-      setList('applications', '<div class="dashboard-empty"><span>✳</span><strong>No applications yet</strong><p>New applications will appear here as people connect with your opportunities.</p></div>');
+      setList('applications', '<div class="dashboard-empty"><span>✳</span><strong>No applications yet</strong><p>Apply to a published project to follow its review progress.</p><a class="button button-outline" href="/projects">Explore published projects ↗</a></div>');
       return;
     }
     setList('applications', applications.map((application) => `
       <article class="dashboard-row">
-        <div><strong>${escapeHtml(application.profiles?.full_name || 'Community member')} · ${escapeHtml(application.opportunities?.title || 'Opportunity')}</strong>
-          <small>${escapeHtml(application.profiles?.country || 'Country not provided')} · Applied ${new Date(application.created_at).toLocaleDateString()}${application.message ? ` · ${escapeHtml(application.message)}` : ''}</small></div>
-        <div class="review-actions"><span class="status-pill ${escapeHtml(application.status)}">${escapeHtml(application.status)}</span>${allowReview && application.status === 'pending' ? `<button data-review="${escapeHtml(application.id)}" data-status="approved">Approve</button><button data-review="${escapeHtml(application.id)}" data-status="declined">Decline</button>` : ''}</div>
+        <div><strong>${escapeHtml(application.project_title || application.opportunities?.title || 'Project')}</strong>
+          <small>Applied ${new Date(application.created_at).toLocaleDateString()}${application.message ? ` · ${escapeHtml(application.message)}` : ''}</small></div>
+        <div class="review-actions"><span class="status-pill ${escapeHtml(application.status)}">${escapeHtml(application.status)}</span><span class="status-pill">${escapeHtml(application.process_status || 'received')}</span>${allowReview && application.status === 'pending' ? `<button data-review="${escapeHtml(application.id)}" data-status="approved">Approve</button><button data-review="${escapeHtml(application.id)}" data-status="denied">Deny</button>` : ''}</div>
       </article>`).join(''));
   }
 
@@ -93,7 +93,7 @@
     setCount('interests', interests.length);
     setText('[data-stat="interests"]', interests.length);
     if (!interests.length) {
-      setList('interests', '<div class="dashboard-empty"><span>♡</span><strong>No followed opportunities yet</strong><p>When you express interest in an opportunity, it will appear here.</p><a class="button button-outline" href="/#opportunities">Explore opportunities ↗</a></div>');
+      setList('interests', '<div class="dashboard-empty"><span>♡</span><strong>Explore published projects</strong><p>Find a project where your skills and experience can make a difference.</p><a class="button button-outline" href="/projects">Browse projects ↗</a></div>');
       return;
     }
     setList('interests', interests.map((interest) => `
@@ -106,9 +106,9 @@
 
   async function loadDashboard() {
     if (config.role === 'user') {
-      const { applications, interests } = await api('/api/dashboard');
+      const { applications } = await api('/api/project-board');
       renderApplications(applications, false);
-      renderInterestList(interests);
+      renderInterestList([]);
       return;
     }
 

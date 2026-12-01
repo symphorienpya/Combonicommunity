@@ -10,16 +10,34 @@ const { Readable } = require('stream');
 
 const app = express();
 const port = process.env.PORT || 3000;
-const supabaseReady = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY);
-const supabase = supabaseReady
-  ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
-      auth: { autoRefreshToken: false, persistSession: false }
-    })
-  : null;
-const adminClient = supabaseReady && process.env.SUPABASE_SERVICE_ROLE_KEY
-  ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
-      auth: { autoRefreshToken: false, persistSession: false }
-    })
+const isConfiguredValue = (value) => Boolean(value?.trim())
+  && !/your-project|your-supabase|^your-|replace-this|replace-with|<[^>]+>/i.test(value);
+const supabaseApiKey = [process.env.SUPABASE_ANON_KEY, process.env.PUBLIC_KEY].find(isConfiguredValue);
+const supabaseReady = isConfiguredValue(process.env.SUPABASE_URL) && Boolean(supabaseApiKey);
+
+// A short retry avoids turning a momentary DNS/socket failure into a failed
+// sign-in. Authentication requests remain safe to retry because the first
+// failed fetch never reached Supabase.
+async function supabaseFetch(input, init) {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    if (!/fetch failed|network/i.test(error?.message || '')) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return fetch(input, init);
+  }
+}
+
+function createSupabaseClient(apiKey) {
+  return createClient(process.env.SUPABASE_URL, apiKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: supabaseFetch }
+  });
+}
+
+const supabase = supabaseReady ? createSupabaseClient(supabaseApiKey) : null;
+const adminClient = supabaseReady && isConfiguredValue(process.env.SUPABASE_SERVICE_ROLE_KEY)
+  ? createSupabaseClient(process.env.SUPABASE_SERVICE_ROLE_KEY)
   : null;
 
 const RECORD_FIELDS = [
@@ -38,6 +56,8 @@ const RECORD_TYPES = ['Funder', 'Fellowship / Award', 'Search platform'];
 const CHURCH_STATUSES = ['Church / faith-based', 'Non-church'];
 const FITS = ['High', 'Medium', 'Low'];
 const RECORD_STATUSES = ['Active', 'To verify', 'Closed'];
+const PROJECT_STAGES = ['Idea', 'Concept', 'Under evaluation', 'Funded', 'Active', 'Completed'];
+const CHURCH_PREFERENCES = ['Any', ...CHURCH_STATUSES];
 const SECTORS = [
   'education', 'health', 'water & sanitation', 'agriculture & food security',
   'livelihoods & entrepreneurship', 'youth & children', 'women & gender',
@@ -75,6 +95,24 @@ function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 }
 
+async function writeAuditEvent(actorId, action, entityType, entityId) {
+  if (!adminClient) return 'Audit logging is unavailable because the service-role key is not configured.';
+  try {
+    const { error } = await adminClient.from('audit_logs').insert({
+      actor_id: actorId,
+      action,
+      entity_type: entityType,
+      entity_id: entityId,
+      details: {}
+    });
+    if (error) throw error;
+  } catch (error) {
+    console.error(`Unable to write ${entityType} audit event:`, error.message);
+    return 'The action succeeded, but its audit entry could not be saved.';
+  }
+  return null;
+}
+
 function safeJson(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
@@ -99,9 +137,7 @@ function requireUser(req, res, next) {
   }
   if (!supabaseReady) return res.status(503).send('Supabase is not configured.');
 
-  const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
-    auth: { autoRefreshToken: false, persistSession: false }
-  });
+  const client = createSupabaseClient(supabaseApiKey);
   client.auth.setSession({
     access_token: req.session.accessToken,
     refresh_token: req.session.refreshToken
@@ -111,7 +147,7 @@ function requireUser(req, res, next) {
     }
 
     const { data: profile, error: profileError } = await client.from('profiles')
-      .select('id,email,full_name,role,is_active')
+      .select('id,email,full_name,organization,country,timezone,notification_preferences,role,is_active,must_change_password')
       .eq('id', req.session.user.id)
       .maybeSingle();
     if (profileError) {
@@ -129,6 +165,12 @@ function requireUser(req, res, next) {
     req.session.refreshToken = data.session.refresh_token;
     req.session.user = profile;
     req.db = client;
+    if (profile.must_change_password && req.path !== '/api/auth/change-password') {
+      if (req.path.startsWith('/api/')) {
+        return res.status(403).json({ error: 'You must change your temporary password before continuing.' });
+      }
+      return res.redirect('/login?password=change');
+    }
     next();
   }).catch((error) => {
     console.error('Unable to restore authenticated session:', error.message);
@@ -282,6 +324,225 @@ async function loadFavouriteIds(req) {
   return new Set((data || []).map((item) => item.record_id));
 }
 
+function projectPayload(input, isUpdate = false) {
+  const body = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const text = (value) => typeof value === 'string' ? value.trim() : '';
+  const title = text(body.title);
+  const description = text(body.description);
+  const country = text(body.country);
+  const community = text(body.community_or_province);
+  const sector = text(body.sector);
+  const category = text(body.primary_category);
+  const churchPreference = text(body.church_preference) || 'Any';
+
+  if (!title || title.length > 200) throw new Error('Project title is required and must be 200 characters or fewer.');
+  if (description.length > 5000) throw new Error('Project description must be 5,000 characters or fewer.');
+  if (!country || country.length > 120) throw new Error('Enter a country with at most 120 characters.');
+  if (community.length > 160) throw new Error('Community or province must be 160 characters or fewer.');
+  if (!SECTORS.includes(sector)) throw new Error('Choose a valid project sector.');
+  if (category && !CATEGORIES.includes(category)) throw new Error('Choose a valid project focus area.');
+  if (!CHURCH_PREFERENCES.includes(churchPreference)) throw new Error('Choose a valid church preference.');
+
+  const amount = (value, field) => {
+    if (value === undefined || value === null || value === '') return null;
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed < 0) throw new Error(`${field} must be a non-negative number.`);
+    return parsed;
+  };
+  const project = {
+    title,
+    description,
+    country,
+    community_or_province: community || null,
+    sector,
+    primary_category: category || null,
+    church_preference: churchPreference,
+    budget_usd: amount(body.budget_usd, 'Budget')
+  };
+
+  if (isUpdate) {
+    if (!PROJECT_STAGES.includes(body.stage)) throw new Error('Choose a valid project stage.');
+    project.stage = body.stage;
+    project.funding_secured_usd = amount(body.funding_secured_usd, 'Funding secured') ?? 0;
+    const beneficiaries = amount(body.beneficiaries, 'Beneficiaries');
+    if (beneficiaries !== null && !Number.isInteger(beneficiaries)) {
+      throw new Error('Beneficiaries must be a whole number.');
+    }
+    project.beneficiaries = beneficiaries;
+  }
+  return project;
+}
+
+function isValidDateOnly(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+async function loadProjectBoard(req) {
+  const [projectResult, applicationResult] = await Promise.all([
+    db(req).from('project_ideas').select('*').order('created_at', { ascending: false }),
+    db(req).from('project_applications').select('*').order('created_at', { ascending: false })
+  ]);
+  if (projectResult.error) throw new Error(`Unable to load project ideas: ${projectResult.error.message}`);
+  if (applicationResult.error) throw new Error(`Unable to load project applications: ${applicationResult.error.message}`);
+
+  const applications = applicationResult.data || [];
+  let profilesById = new Map();
+  if (req.session.user.role === 'admin' && applications.length) {
+    const applicantIds = [...new Set(applications.map((application) => application.applicant_id))];
+    const { data, error } = await db(req).from('profiles')
+      .select('id,full_name,email,country')
+      .in('id', applicantIds);
+    if (error) throw new Error(`Unable to load project applicants: ${error.message}`);
+    profilesById = new Map((data || []).map((profile) => [profile.id, profile]));
+  }
+
+  const projectById = new Map((projectResult.data || []).map((project) => [project.id, project]));
+  const visibleApplications = applications.map((application) => ({
+    ...application,
+    project_title: projectById.get(application.project_id)?.title || 'Project',
+    applicant: profilesById.get(application.applicant_id) || null
+  }));
+  const projects = (projectResult.data || []).map((project) => ({
+    ...project,
+    application: applications.find((application) =>
+      application.project_id === project.id && application.applicant_id === req.session.user.id) || null,
+    application_count: req.session.user.role === 'admin'
+      ? applications.filter((application) => application.project_id === project.id).length
+      : undefined
+  }));
+  return { projects, applications: visibleApplications };
+}
+
+async function loadConversationList(req) {
+  if (!adminClient) throw new Error('Messaging requires the Supabase service-role key.');
+  const { data: ownRows, error: ownError } = await db(req).from('conversation_participants')
+    .select('conversation_id,last_read_at')
+    .eq('user_id', req.session.user.id);
+  if (ownError) throw new Error(`Unable to load your conversations: ${ownError.message}`);
+  const ownReadAt = new Map((ownRows || []).map((row) => [row.conversation_id, row.last_read_at]));
+  const ids = [...ownReadAt.keys()];
+  if (!ids.length) return [];
+
+  const [conversationResult, participantResult, messageResult] = await Promise.all([
+    db(req).from('conversations').select('id,type,project_id,counterparty_id,subject,updated_at,created_by')
+      .in('id', ids).order('updated_at', { ascending: false }),
+    db(req).from('conversation_participants').select('conversation_id,user_id')
+      .in('conversation_id', ids),
+    db(req).from('messages').select('conversation_id,sender_id,body,created_at')
+      .in('conversation_id', ids).order('created_at', { ascending: false }).limit(2000)
+  ]);
+  if (conversationResult.error) throw new Error(`Unable to load conversation details: ${conversationResult.error.message}`);
+  if (participantResult.error) throw new Error(`Unable to load conversation participants: ${participantResult.error.message}`);
+  if (messageResult.error) throw new Error(`Unable to load conversation activity: ${messageResult.error.message}`);
+
+  const participantIds = [...new Set((participantResult.data || []).map((row) => row.user_id))];
+  const projectIds = [...new Set((conversationResult.data || []).map((row) => row.project_id).filter(Boolean))];
+  const [profileResult, projectResult] = await Promise.all([
+    participantIds.length
+      ? adminClient.from('profiles').select('id,full_name,email,role').in('id', participantIds)
+      : Promise.resolve({ data: [], error: null }),
+    projectIds.length
+      ? adminClient.from('project_ideas').select('id,title').in('id', projectIds)
+      : Promise.resolve({ data: [], error: null })
+  ]);
+  if (profileResult.error) throw new Error(`Unable to load conversation participants: ${profileResult.error.message}`);
+  if (projectResult.error) throw new Error(`Unable to load conversation project names: ${projectResult.error.message}`);
+
+  const profilesById = new Map((profileResult.data || []).map((profile) => [profile.id, profile]));
+  const projectsById = new Map((projectResult.data || []).map((project) => [project.id, project]));
+  const participantsByConversation = new Map();
+  (participantResult.data || []).forEach((row) => {
+    if (!participantsByConversation.has(row.conversation_id)) participantsByConversation.set(row.conversation_id, []);
+    const profile = profilesById.get(row.user_id);
+    if (profile && profile.id !== req.session.user.id) participantsByConversation.get(row.conversation_id).push(profile);
+  });
+  const latestMessageByConversation = new Map();
+  const unreadByConversation = new Map();
+  (messageResult.data || []).forEach((message) => {
+    if (!latestMessageByConversation.has(message.conversation_id)) {
+      latestMessageByConversation.set(message.conversation_id, message);
+    }
+    if (message.sender_id !== req.session.user.id) {
+      const lastReadAt = ownReadAt.get(message.conversation_id);
+      if (!lastReadAt || new Date(message.created_at) > new Date(lastReadAt)) {
+        unreadByConversation.set(message.conversation_id, (unreadByConversation.get(message.conversation_id) || 0) + 1);
+      }
+    }
+  });
+
+  return (conversationResult.data || []).map((conversation) => ({
+    ...conversation,
+    title: conversation.type === 'project'
+      ? projectsById.get(conversation.project_id)?.title || 'Project conversation'
+      : conversation.subject || 'Private conversation',
+    participants: participantsByConversation.get(conversation.id) || [],
+    latest_message: latestMessageByConversation.get(conversation.id) || null,
+    unread_count: unreadByConversation.get(conversation.id) || 0
+  }));
+}
+
+function normalizeMatchValue(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+const AFRICAN_COUNTRIES = new Set([
+  'algeria', 'angola', 'benin', 'botswana', 'burkina faso', 'burundi', 'cameroon',
+  'cape verde', 'central african republic', 'chad', 'comoros', 'democratic republic of the congo',
+  'republic of the congo', 'cote d ivoire', 'djibouti', 'egypt', 'equatorial guinea',
+  'eritrea', 'eswatini', 'ethiopia', 'gabon', 'gambia', 'ghana', 'guinea',
+  'guinea bissau', 'kenya', 'lesotho', 'liberia', 'libya', 'madagascar', 'malawi',
+  'mali', 'mauritania', 'mauritius', 'morocco', 'mozambique', 'namibia', 'niger',
+  'nigeria', 'rwanda', 'sao tome and principe', 'senegal', 'seychelles', 'sierra leone',
+  'somalia', 'south africa', 'south sudan', 'sudan', 'tanzania', 'togo', 'tunisia',
+  'uganda', 'zambia', 'zimbabwe'
+]);
+
+function matchProjectDonors(project, records) {
+  const projectCountry = normalizeMatchValue(project.country);
+  const projectSector = normalizeMatchValue(project.sector);
+  const coverage = (record) => (record.countries_funded || []).map(normalizeMatchValue);
+  const matchesCountry = (record) => {
+    const countries = coverage(record);
+    if (countries.includes(projectCountry)) return 'Country coverage matches';
+    if (countries.some((item) => item.includes('worldwide') || item === 'global')) return 'Funds projects worldwide';
+    if (AFRICAN_COUNTRIES.has(projectCountry)
+        && countries.some((item) => item.includes('africa') || item === 'sub saharan')) {
+      return 'Funds projects across Africa';
+    }
+    return '';
+  };
+
+  return records
+    .filter((record) => record.record_type === 'Funder' && record.status === 'Active')
+    .filter((record) => project.church_preference === 'Any' || record.church_status === project.church_preference)
+    .map((record) => {
+      const sectorMatch = (record.sectors || []).some((sector) => normalizeMatchValue(sector) === projectSector);
+      const countryReason = matchesCountry(record);
+      const categoryMatch = project.primary_category && record.primary_category === project.primary_category;
+      if (!sectorMatch && !countryReason && !categoryMatch) return null;
+      const fitScore = record.fit === 'High' ? 2 : record.fit === 'Medium' ? 1 : 0;
+      const reasons = [];
+      if (sectorMatch) reasons.push(`Supports ${project.sector}`);
+      if (countryReason) reasons.push(countryReason);
+      if (categoryMatch) reasons.push(`Matches the ${project.primary_category} focus`);
+      if (record.fit === 'High') reasons.push('High recorded fit');
+      else if (record.fit === 'Medium') reasons.push('Medium recorded fit');
+      return {
+        ...record,
+        matchScore: (sectorMatch ? 5 : 0) + (countryReason ? 4 : 0) + (categoryMatch ? 3 : 0) + fitScore,
+        whyMatch: reasons.join(' · ')
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.matchScore - a.matchScore
+      || (FITS.indexOf(a.fit) < 0 ? FITS.length : FITS.indexOf(a.fit))
+        - (FITS.indexOf(b.fit) < 0 ? FITS.length : FITS.indexOf(b.fit))
+      || a.name.localeCompare(b.name));
+}
+
 function filterRecords(records, query) {
   const q = String(query.q || '').trim().toLowerCase();
   const fitOrder = { High: 0, Medium: 1, Low: 2 };
@@ -387,10 +648,111 @@ function csvEscape(value) {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
+function campaignAdFromInput(input, actorId) {
+  const text = (value) => typeof value === 'string' ? value.trim() : '';
+  const campaignType = text(input?.campaign_type);
+  const title = text(input?.title);
+  const message = text(input?.message);
+  const imageUrl = text(input?.image_url);
+  const targetUrl = text(input?.target_url);
+  const ctaLabel = text(input?.cta_label) || 'Learn more';
+  const startsAt = text(input?.starts_at);
+  const endsAt = text(input?.ends_at);
+  if (!['internal', 'external'].includes(campaignType)) throw new Error('Choose an internal or external campaign.');
+  if (!title || title.length > 140) throw new Error('Campaign title is required and must be 140 characters or fewer.');
+  if (message.length > 600 || ctaLabel.length > 40) throw new Error('Campaign message or button label is too long.');
+  const validUrl = (value, label) => {
+    if (!value) return null;
+    try {
+      const url = new URL(value);
+      if (!['https:', 'http:'].includes(url.protocol)) throw new Error();
+      return url.toString();
+    } catch { throw new Error(`${label} must be a valid HTTP or HTTPS URL.`); }
+  };
+  const start = startsAt ? new Date(startsAt) : new Date();
+  const end = endsAt ? new Date(endsAt) : null;
+  if (Number.isNaN(start.getTime()) || (end && Number.isNaN(end.getTime())) || (end && end <= start)) {
+    throw new Error('Choose a valid campaign schedule; the end must be after the start.');
+  }
+  return {
+    campaign_type: campaignType, title, message, image_url: validUrl(imageUrl, 'Image URL'),
+    target_url: validUrl(targetUrl, 'Destination URL'), cta_label: ctaLabel,
+    starts_at: start.toISOString(), ends_at: end?.toISOString() || null,
+    is_published: input?.is_published === true, created_by: actorId, updated_at: new Date().toISOString()
+  };
+}
+
+const campaignAdEventStreams = new Set();
+const liveUpdateEventStreams = new Set();
+let campaignAdsRealtimeConnected = false;
+
+function setCampaignAdsRealtimeConnected(connected) {
+  if (campaignAdsRealtimeConnected === connected) return;
+  campaignAdsRealtimeConnected = connected;
+  const message = `event: campaign-ads-connection\ndata: ${JSON.stringify({ connected })}\n\n`;
+  for (const response of campaignAdEventStreams) {
+    if (response.destroyed || response.writableEnded) {
+      campaignAdEventStreams.delete(response);
+    } else {
+      response.write(message);
+    }
+  }
+  const liveMessage = `event: live-connection\ndata: ${JSON.stringify({ connected })}\n\n`;
+  for (const response of liveUpdateEventStreams) {
+    if (response.destroyed || response.writableEnded) {
+      liveUpdateEventStreams.delete(response);
+    } else {
+      response.write(liveMessage);
+    }
+  }
+}
+
+function broadcastCampaignAdsChanged() {
+  for (const response of campaignAdEventStreams) {
+    if (response.destroyed || response.writableEnded) {
+      campaignAdEventStreams.delete(response);
+    } else {
+      response.write('event: campaign-ads-updated\ndata: {}\n\n');
+    }
+  }
+}
+
+function broadcastLiveUpdate(resource) {
+  const message = `event: live-update\ndata: ${JSON.stringify({ resource })}\n\n`;
+  for (const response of liveUpdateEventStreams) {
+    if (response.destroyed || response.writableEnded) {
+      liveUpdateEventStreams.delete(response);
+    } else {
+      response.write(message);
+    }
+  }
+}
+
+function isCampaignAdsTableUnavailable(error) {
+  return error?.code === 'PGRST205'
+    || /could not find the table ['"]?public\.campaign_ads['"]? in the schema cache/i.test(error?.message || '');
+}
+
+function campaignAdsSchemaMessage() {
+  return 'Campaign advertising is not set up in Supabase. Run supabase/schema.sql in the Supabase SQL Editor, then reload the schema cache.';
+}
+
+async function loadLiveCampaignAds(req) {
+  const now = new Date().toISOString();
+  const { data, error } = await db(req).from('campaign_ads')
+    .select('id,campaign_type,title,message,image_url,target_url,cta_label,ends_at')
+    .eq('is_published', true).lte('starts_at', now)
+    .or(`ends_at.is.null,ends_at.gt.${now}`).order('starts_at', { ascending: false }).limit(6);
+  if (isCampaignAdsTableUnavailable(error)) return { campaignAds: [], available: false };
+  if (error) throw new Error(`Unable to load live campaigns: ${error.message}`);
+  return { campaignAds: data || [], available: true };
+}
+
 app.get('/', requireUser, asyncRoute(async (req, res) => {
-  const [records, favouriteIds] = await Promise.all([
+  const [records, favouriteIds, campaigns] = await Promise.all([
     loadRecords(req),
-    loadFavouriteIds(req)
+    loadFavouriteIds(req),
+    loadLiveCampaignAds(req)
   ]);
   const todayKey = new Date().toISOString().slice(0, 10);
   const deadlineLimit = new Date(`${todayKey}T00:00:00Z`);
@@ -421,7 +783,9 @@ app.get('/', requireUser, asyncRoute(async (req, res) => {
     favouriteIds,
     categoryCounts,
     recentRecords,
-    upcomingDeadlines
+    upcomingDeadlines,
+    campaignAds: campaigns.campaignAds,
+    campaignAdsAvailable: campaigns.available
   });
 }));
 app.get('/register', (req, res) => res.redirect('/login?invite=1'));
@@ -435,6 +799,74 @@ app.get('/login', (req, res) => {
     forcePasswordChange: Boolean(req.session.user && req.session.user.must_change_password)
   });
 });
+
+app.get('/dashboard', requireUser, asyncRoute(async (req, res) => {
+  if (req.session.user.role === 'admin') return res.redirect('/admin/dashboard');
+  res.set('Cache-Control', 'no-store');
+  const campaigns = await loadLiveCampaignAds(req);
+  res.render('user-dashboard', {
+    user: req.session.user,
+    campaignAds: campaigns.campaignAds,
+    campaignAdsAvailable: campaigns.available
+  });
+}));
+
+app.get('/profile', requireUser, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.render('profile', { user: req.session.user });
+});
+
+app.get('/messages', requireUser, asyncRoute(async (req, res) => {
+  if (!adminClient) return res.status(503).send('Messaging requires the Supabase service-role key.');
+  const [profilesResult, projectsResult] = await Promise.all([
+    adminClient.from('profiles').select('id,full_name,email,role').eq('is_active', true),
+    db(req).from('project_ideas').select('id,title,is_published,created_by').order('title')
+  ]);
+  if (profilesResult.error) throw new Error(`Unable to load message contacts: ${profilesResult.error.message}`);
+  if (projectsResult.error) throw new Error(`Unable to load message projects: ${projectsResult.error.message}`);
+
+  const contacts = (profilesResult.data || []).filter((profile) =>
+    req.session.user.role === 'admin' ? profile.role === 'member' : profile.role === 'admin');
+  const projects = (projectsResult.data || []).filter((project) =>
+    req.session.user.role === 'admin' || project.is_published || project.created_by === req.session.user.id);
+  res.set('Cache-Control', 'no-store');
+  res.render('messages', { user: req.session.user, contacts, projects });
+}));
+
+app.get('/fundraising', requireUser, asyncRoute(async (req, res) => {
+  const [projectResult, pledgeResult] = await Promise.all([
+    db(req).from('project_ideas').select('id,title,is_published,created_by').order('title'),
+    db(req).from('fundraising_pledges').select('*').order('created_at', { ascending: false })
+  ]);
+  if (projectResult.error) throw new Error(`Unable to load fundraising projects: ${projectResult.error.message}`);
+  if (pledgeResult.error) throw new Error(`Unable to load pledges: ${pledgeResult.error.message}`);
+
+  const projects = (projectResult.data || []).filter((project) =>
+    req.session.user.role === 'admin' || project.is_published);
+  const pledgeProjectIds = [...new Set((pledgeResult.data || []).map((pledge) => pledge.project_id))];
+  const projectTitles = new Map(projects.map((project) => [project.id, project.title]));
+  if (pledgeProjectIds.some((id) => !projectTitles.has(id))) {
+    if (!adminClient) return res.status(503).send('Fundraising project details require the Supabase service-role key.');
+    const { data: privateProjects, error } = await adminClient.from('project_ideas')
+      .select('id,title').in('id', pledgeProjectIds);
+    if (error) throw new Error(`Unable to load pledge project names: ${error.message}`);
+    (privateProjects || []).forEach((project) => projectTitles.set(project.id, project.title));
+  }
+  if (pledgeProjectIds.some((id) => !projectTitles.has(id))) {
+    throw new Error('Unable to resolve one or more pledge project names.');
+  }
+  const pledges = (pledgeResult.data || []).map((pledge) => ({
+    ...pledge,
+    project_title: projectTitles.get(pledge.project_id)
+  }));
+  res.set('Cache-Control', 'no-store');
+  res.render('fundraising', {
+    user: req.session.user,
+    projects,
+    pledges,
+    selectedProjectId: typeof req.query.project_id === 'string' ? req.query.project_id : ''
+  });
+}));
 
 app.get('/funding', requireUser, asyncRoute(async (req, res) => {
   const [allRecords, favouriteIds] = await Promise.all([
@@ -498,6 +930,82 @@ app.get('/deadlines', requireUser, asyncRoute(async (req, res) => {
   });
 }));
 
+app.get('/projects', requireUser, asyncRoute(async (req, res) => {
+  const [board, records, donorResult] = await Promise.all([
+    loadProjectBoard(req),
+    loadRecords(req),
+    db(req).from('project_donors').select('project_id,donor_id,role,amount_usd')
+  ]);
+  if (donorResult.error) throw new Error(`Unable to load project donor links: ${donorResult.error.message}`);
+
+  const allProjects = board.projects;
+  const donorLinks = donorResult.data || [];
+  const filters = {
+    country: typeof req.query.country === 'string' ? req.query.country : '',
+    sector: SECTORS.includes(req.query.sector) ? req.query.sector : '',
+    stage: PROJECT_STAGES.includes(req.query.stage) ? req.query.stage : '',
+    year: /^\d{4}$/.test(String(req.query.year || '')) ? String(req.query.year) : ''
+  };
+  const projectCountries = [...new Set(allProjects.map((project) => project.country).filter(Boolean))].sort();
+  const projectYears = [...new Set(allProjects.map((project) => new Date(project.created_at).getUTCFullYear()))]
+    .filter(Number.isFinite).sort((a, b) => b - a);
+  const filteredProjects = allProjects.filter((project) =>
+    (!filters.country || project.country === filters.country)
+    && (!filters.sector || project.sector === filters.sector)
+    && (!filters.stage || project.stage === filters.stage)
+    && (!filters.year || String(new Date(project.created_at).getUTCFullYear()) === filters.year));
+  const recordsById = new Map(records.map((record) => [record.id, record]));
+  const projectList = filteredProjects.map((project) => ({
+    ...project,
+    canEdit: req.session.user.role === 'admin' || project.created_by === req.session.user.id,
+    canApply: req.session.user.role === 'member' && project.is_published
+      && project.created_by !== req.session.user.id && !project.application,
+    donors: donorLinks.filter((link) => link.project_id === project.id).map((link) => ({
+      ...link,
+      record: recordsById.get(link.donor_id)
+    })).filter((link) => link.record)
+  }));
+  const selectedProjectRecord = allProjects.find((project) => project.id === req.query.project_id) || null;
+  const selectedProject = selectedProjectRecord ? {
+    ...selectedProjectRecord,
+    canEdit: req.session.user.role === 'admin'
+      || selectedProjectRecord.created_by === req.session.user.id,
+    canManageMilestones: req.session.user.role === 'admin'
+      || selectedProjectRecord.created_by === req.session.user.id
+  } : null;
+  const editingProject = allProjects.find((project) => project.id === req.query.edit_id
+    && (req.session.user.role === 'admin' || project.created_by === req.session.user.id)) || null;
+  const selectedDonorLinks = selectedProject
+    ? new Map(donorLinks.filter((link) => link.project_id === selectedProject.id).map((link) => [link.donor_id, link]))
+    : new Map();
+  const matches = selectedProject
+    ? matchProjectDonors(selectedProject, records).map((record) => ({
+      ...record,
+      role: selectedDonorLinks.get(record.id)?.role || 'Suggested',
+      amount_usd: selectedDonorLinks.get(record.id)?.amount_usd ?? null
+    }))
+    : [];
+
+  res.set('Cache-Control', 'no-store');
+  res.render('projects', {
+    user: req.session.user,
+    projects: projectList,
+    countries: projectCountries,
+    sectors: SECTORS,
+    stages: PROJECT_STAGES,
+    categories: CATEGORIES,
+    churchPreferences: CHURCH_PREFERENCES,
+    years: projectYears,
+    filters,
+    editingProject,
+    selectedProject,
+    matches,
+    applications: board.applications,
+    applicationStatuses: ['pending', 'approved', 'denied'],
+    processStatuses: ['received', 'reviewing', 'interview', 'offer', 'completed']
+  });
+}));
+
 app.get('/records/:id', requireUser, asyncRoute(async (req, res) => {
   const { data: record, error } = await db(req).from('records')
     .select('*')
@@ -532,13 +1040,23 @@ app.get('/records/:id', requireUser, asyncRoute(async (req, res) => {
   });
 }));
 
-app.get('/admin', requireRole('admin'), asyncRoute(async (req, res) => {
-  const [records, profilesResult, authUsers] = await Promise.all([
+app.get(['/admin', '/admin/dashboard'], requireRole('admin'), asyncRoute(async (req, res) => {
+  const [records, profilesResult, authUsers, adsResult, board, pledgesResult, auditResult] = await Promise.all([
     loadRecords(req),
-    db(req).from('profiles').select('id,email,full_name,role,is_active,created_at').order('created_at', { ascending: false }),
-    loadAuthUsers()
+    db(req).from('profiles').select('id,email,full_name,role,is_active,must_change_password,created_at').order('created_at', { ascending: false }),
+    loadAuthUsers(),
+    db(req).from('campaign_ads').select('*').order('created_at', { ascending: false }),
+    loadProjectBoard(req),
+    db(req).from('fundraising_pledges').select('id,project_id,amount,currency,status,created_at').order('created_at', { ascending: false }),
+    db(req).from('audit_logs').select('id,actor_id,action,entity_type,entity_id,details,created_at').order('created_at', { ascending: false }).limit(12)
   ]);
   if (profilesResult.error) throw new Error(`Unable to load member list: ${profilesResult.error.message}`);
+  if (pledgesResult.error) throw new Error(`Unable to load fundraising reports: ${pledgesResult.error.message}`);
+  if (auditResult.error) throw new Error(`Unable to load audit history: ${auditResult.error.message}`);
+  const campaignAdsAvailable = !isCampaignAdsTableUnavailable(adsResult.error);
+  if (adsResult.error && campaignAdsAvailable) {
+    throw new Error(`Unable to load campaigns: ${adsResult.error.message}`);
+  }
   const authUsersById = new Map(authUsers.map((authUser) => [authUser.id, authUser]));
   const members = (profilesResult.data || []).map((member) => {
     const authUser = authUsersById.get(member.id);
@@ -547,11 +1065,44 @@ app.get('/admin', requireRole('admin'), asyncRoute(async (req, res) => {
       invitation_pending: Boolean(authUser && authUser.invited_at && !authUser.last_sign_in_at)
     };
   });
+  const applicationsByStatus = {};
+  board.applications.forEach((application) => {
+    applicationsByStatus[application.status] = (applicationsByStatus[application.status] || 0) + 1;
+  });
+  const projectStageCounts = {};
+  board.projects.forEach((project) => {
+    projectStageCounts[project.stage] = (projectStageCounts[project.stage] || 0) + 1;
+  });
+  const pledgeTotalsByCurrency = {};
+  (pledgesResult.data || []).filter((pledge) => pledge.status !== 'cancelled').forEach((pledge) => {
+    const currency = pledge.currency || 'USD';
+    pledgeTotalsByCurrency[currency] = (pledgeTotalsByCurrency[currency] || 0) + Number(pledge.amount || 0);
+  });
+  const profileById = new Map(members.map((member) => [member.id, member]));
+  const auditLogs = (auditResult.data || []).map((log) => ({
+    ...log,
+    actor_name: profileById.get(log.actor_id)?.full_name || profileById.get(log.actor_id)?.email || 'System'
+  }));
+  const analytics = {
+    activeMembers: members.filter((member) => member.role === 'member' && member.is_active).length,
+    totalProjects: board.projects.length,
+    publishedProjects: board.projects.filter((project) => project.is_published).length,
+    totalApplications: board.applications.length,
+    pendingApplications: applicationsByStatus.pending || 0,
+    totalPledges: (pledgesResult.data || []).filter((pledge) => pledge.status !== 'cancelled').length,
+    pledgeTotalsByCurrency,
+    applicationsByStatus,
+    projectStageCounts,
+    recentAuditLogs: auditLogs
+  };
   res.set('Cache-Control', 'no-store');
   res.render('admin', {
     user: req.session.user,
     records,
     members,
+    campaignAds: adsResult.data || [],
+    campaignAdsAvailable,
+    analytics,
     recordFields: RECORD_FIELDS,
     sectors: SECTORS,
     categories: CATEGORIES,
@@ -577,17 +1128,59 @@ app.get('/admin/records/export.csv', requireRole('admin'), asyncRoute(async (req
   res.send(`\uFEFF${lines.join('\r\n')}`);
 }));
 
+app.get('/admin/analytics/export.csv', requireRole('admin'), asyncRoute(async (req, res) => {
+  const [board, profilesResult, pledgesResult] = await Promise.all([
+    loadProjectBoard(req),
+    db(req).from('profiles').select('role,is_active'),
+    db(req).from('fundraising_pledges').select('amount,currency,status')
+  ]);
+  if (profilesResult.error) throw new Error(`Unable to export member analytics: ${profilesResult.error.message}`);
+  if (pledgesResult.error) throw new Error(`Unable to export pledge analytics: ${pledgesResult.error.message}`);
+
+  const rows = [
+    ['Metric', 'Value'],
+    ['Active members', (profilesResult.data || []).filter((profile) => profile.role === 'member' && profile.is_active).length],
+    ['Projects', board.projects.length],
+    ['Published projects', board.projects.filter((project) => project.is_published).length],
+    ['Applications', board.applications.length],
+    ['Pending applications', board.applications.filter((application) => application.status === 'pending').length],
+    ['Non-cancelled pledges', (pledgesResult.data || []).filter((pledge) => pledge.status !== 'cancelled').length]
+  ];
+  const pledgeTotalsByCurrency = {};
+  (pledgesResult.data || []).filter((pledge) => pledge.status !== 'cancelled').forEach((pledge) => {
+    pledgeTotalsByCurrency[pledge.currency] = (pledgeTotalsByCurrency[pledge.currency] || 0) + Number(pledge.amount || 0);
+  });
+  Object.entries(pledgeTotalsByCurrency).forEach(([currency, amount]) => rows.push([`Pledged amount (${currency})`, amount.toFixed(2)]));
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="comboni-platform-analytics.csv"',
+    'Cache-Control': 'no-store'
+  });
+  res.send(`\uFEFF${rows.map((row) => row.map(csvEscape).join(',')).join('\r\n')}`);
+}));
+
 app.post('/api/auth/login', requireSupabase, asyncRoute(async (req, res) => {
   const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const password = typeof req.body.password === 'string' ? req.body.password : '';
   if (!email || !password) return res.status(400).json({ error: 'Enter your email and password.' });
-  const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY, {
-    auth: { autoRefreshToken: false, persistSession: false }
-  });
+  const client = createSupabaseClient(supabaseApiKey);
   const { data, error } = await client.auth.signInWithPassword({ email, password });
-  if (error) return res.status(401).json({ error: 'Email or password is incorrect.' });
+  if (error) {
+    const configurationError = /api key|invalid jwt|project/i.test(error.message || '');
+    const connectionError = /fetch failed|network/i.test(error.message || '');
+    if (configurationError || connectionError) {
+      console.error('Supabase sign-in request failed:', error.message);
+    }
+    return res.status(configurationError || connectionError ? 503 : 401).json({
+      error: configurationError
+        ? 'Sign-in is unavailable because Supabase is not configured correctly. Contact the administrator.'
+        : connectionError
+          ? 'Sign-in is temporarily unavailable. Check your internet connection and try again.'
+          : 'Email or password is incorrect.'
+    });
+  }
   const { data: profile, error: profileError } = await client.from('profiles')
-    .select('id,email,full_name,role,is_active')
+    .select('id,email,full_name,role,is_active,must_change_password')
     .eq('id', data.user.id)
     .maybeSingle();
   if (profileError) {
@@ -611,7 +1204,85 @@ app.post('/api/auth/login', requireSupabase, asyncRoute(async (req, res) => {
         console.error('Unable to save signed-in session:', saveError.message);
         return res.status(500).json({ error: 'Unable to save your session. Please try again.' });
       }
-      res.json({ user: profile, redirect: profile.role === 'admin' ? '/admin' : '/' });
+      const redirect = profile.must_change_password
+        ? '/login?password=change'
+        : profile.role === 'admin' ? '/admin/dashboard' : '/dashboard';
+      res.json({ user: profile, redirect });
+    });
+  });
+}));
+
+app.post('/api/auth/accept-invitation', requireSupabase, asyncRoute(async (req, res) => {
+  const accessToken = typeof req.body?.access_token === 'string' ? req.body.access_token : '';
+  const refreshToken = typeof req.body?.refresh_token === 'string' ? req.body.refresh_token : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (!accessToken || !refreshToken) {
+    return res.status(400).json({ error: 'This invitation link is incomplete or has expired. Ask an administrator to send a new invitation.' });
+  }
+  if (password.length < 8) return res.status(400).json({ error: 'Choose a password with at least 8 characters.' });
+
+  const client = createSupabaseClient(supabaseApiKey);
+  const { error: sessionError } = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+  if (sessionError) return res.status(400).json({ error: 'This invitation link is invalid or has expired. Ask an administrator to send a new invitation.' });
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError || !userData.user) return res.status(400).json({ error: 'We could not verify this invitation. Ask an administrator to send a new one.' });
+  const { error: passwordError } = await client.auth.updateUser({ password });
+  if (passwordError) return res.status(400).json({ error: passwordError.message });
+
+  const { data: profile, error: profileError } = await client.from('profiles')
+    .select('email,is_active').eq('id', userData.user.id).maybeSingle();
+  if (profileError || !profile?.is_active) {
+    return res.status(403).json({ error: 'Your account is not active. Contact an administrator for access.' });
+  }
+  res.json({ message: 'Password created. Please sign in with your email address and new password.', email: profile.email });
+}));
+
+app.post('/api/auth/change-password', requireUser, asyncRoute(async (req, res) => {
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const confirmPassword = typeof req.body?.confirm_password === 'string' ? req.body.confirm_password : '';
+  const currentPassword = typeof req.body?.current_password === 'string' ? req.body.current_password : '';
+  if (password.length < 12 || password.length > 128) {
+    return res.status(400).json({ error: 'Choose a password between 12 and 128 characters.' });
+  }
+  if (password !== confirmPassword) {
+    return res.status(400).json({ error: 'Passwords do not match.' });
+  }
+  if (!req.session.user.must_change_password) {
+    if (!currentPassword) return res.status(400).json({ error: 'Enter your current password to change it.' });
+    const verificationClient = createSupabaseClient(supabaseApiKey);
+    const { error: currentPasswordError } = await verificationClient.auth.signInWithPassword({
+      email: req.session.user.email,
+      password: currentPassword
+    });
+    if (currentPasswordError) return res.status(400).json({ error: 'Current password is incorrect.' });
+  }
+  if (!adminClient) return res.status(503).json({ error: 'Password changes are unavailable. Contact the administrator.' });
+
+  const { error: passwordError } = await db(req).auth.updateUser({ password });
+  if (passwordError) return res.status(400).json({ error: passwordError.message });
+
+  const { data: profile, error: profileError } = await adminClient.from('profiles')
+    .update({ must_change_password: false })
+    .eq('id', req.session.user.id)
+    .select('id,email,full_name,role,is_active,must_change_password')
+    .maybeSingle();
+  if (profileError) {
+    console.error('Password changed but first-login flag could not be cleared:', profileError.message);
+    return res.status(503).json({ error: 'Your password changed, but account activation could not be completed. Contact the administrator.' });
+  }
+  if (!profile) return res.status(404).json({ error: 'Your member profile could not be found.' });
+
+  req.session.user = profile;
+  const auditWarning = await writeAuditEvent(req.session.user.id, 'password_changed', 'profile', req.session.user.id);
+  req.session.save((saveError) => {
+    if (saveError) {
+      console.error('Unable to save session after password change:', saveError.message);
+      return res.status(500).json({ error: 'Your password changed, but your session could not be updated. Please sign in again.' });
+    }
+    res.json({
+      message: 'Password changed successfully.',
+      ...(auditWarning ? { warning: auditWarning } : {}),
+      redirect: '/dashboard'
     });
   });
 }));
@@ -663,6 +1334,573 @@ app.put('/api/records/:id/note', requireRole('member', 'admin'), asyncRoute(asyn
   res.json({ note: data.note });
 }));
 
+app.post('/api/projects', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { project, error: validationError } = (() => {
+    try { return { project: projectPayload(req.body) }; }
+    catch (error) { return { error: error.message }; }
+  })();
+  if (validationError) return res.status(400).json({ error: validationError });
+  const { data, error } = await db(req).from('project_ideas').insert({
+    ...project,
+    stage: 'Idea',
+    funding_secured_usd: 0,
+    created_by: req.session.user.id
+  }).select().single();
+  if (error) return res.status(400).json({ error: error.message });
+  res.status(201).json({ project: data });
+}));
+
+app.put('/api/projects/:id', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { project, error: validationError } = (() => {
+    try { return { project: projectPayload(req.body, true) }; }
+    catch (error) { return { error: error.message }; }
+  })();
+  if (validationError) return res.status(400).json({ error: validationError });
+  const { data, error } = await db(req).from('project_ideas')
+    .update({ ...project, updated_at: new Date().toISOString() })
+    .eq('id', req.params.id)
+    .select()
+    .maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Project not found or you cannot edit it.' });
+  res.json({ project: data });
+}));
+
+app.put('/api/projects/:projectId/donors/:donorId', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const role = req.body && req.body.role;
+  if (!['Suggested', 'Approached', 'Committed'].includes(role)) {
+    return res.status(400).json({ error: 'Choose Suggested, Approached, or Committed.' });
+  }
+  const rawAmount = req.body && req.body.amount_usd;
+  let amount = null;
+  if (rawAmount !== undefined && rawAmount !== null && rawAmount !== '') {
+    amount = Number(rawAmount);
+    if (!Number.isFinite(amount) || amount < 0) {
+      return res.status(400).json({ error: 'Amount must be a non-negative number.' });
+    }
+  }
+  const { data: record, error: recordError } = await db(req).from('records')
+    .select('id,record_type,status')
+    .eq('id', req.params.donorId)
+    .maybeSingle();
+  if (recordError) return res.status(400).json({ error: recordError.message });
+  if (!record || record.record_type !== 'Funder' || record.status !== 'Active') {
+    return res.status(404).json({ error: 'Active funder not found.' });
+  }
+  const { data, error } = await db(req).from('project_donors').upsert({
+    project_id: req.params.projectId,
+    donor_id: req.params.donorId,
+    role,
+    amount_usd: amount
+  }, { onConflict: 'project_id,donor_id' }).select().single();
+  if (error) return res.status(error.code === '42501' ? 403 : 400, { error: error.message });
+  res.json({ donor: data });
+}));
+
+app.get('/api/project-board', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await loadProjectBoard(req));
+}));
+
+app.post('/api/projects/:id/applications', requireRole('member'), asyncRoute(async (req, res) => {
+  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+  if (message.length > 2000) {
+    return res.status(400).json({ error: 'Your application message must be 2,000 characters or fewer.' });
+  }
+  const { data: project, error: projectError } = await db(req).from('project_ideas')
+    .select('id,title,created_by,is_published')
+    .eq('id', req.params.id)
+    .maybeSingle();
+  if (projectError) return res.status(400).json({ error: projectError.message });
+  if (!project || !project.is_published || project.created_by === req.session.user.id) {
+    return res.status(404).json({ error: 'This project is not open for applications.' });
+  }
+
+  const { data, error } = await db(req).from('project_applications').insert({
+    project_id: project.id,
+    applicant_id: req.session.user.id,
+    message
+  }).select('id,project_id,applicant_id,status,process_status,created_at').single();
+  if (error?.code === '23505') {
+    return res.status(409).json({ error: 'You have already applied to this project.' });
+  }
+  if (error) return res.status(400).json({ error: error.message });
+  broadcastLiveUpdate('applications');
+  res.status(201).json({ application: data });
+}));
+
+app.patch('/api/admin/projects/:id/publication', requireRole('admin'), asyncRoute(async (req, res) => {
+  const isPublished = req.body?.is_published;
+  if (typeof isPublished !== 'boolean') {
+    return res.status(400).json({ error: 'Choose whether to publish this project.' });
+  }
+  const { data, error } = await db(req).from('project_ideas')
+    .update({ is_published: isPublished, updated_at: new Date().toISOString() })
+    .eq('id', req.params.id)
+    .select('id,is_published')
+    .maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Project not found.' });
+  broadcastLiveUpdate('projects');
+  res.json({ project: data });
+}));
+
+app.patch('/api/admin/project-applications/:id', requireRole('admin'), asyncRoute(async (req, res) => {
+  const { status, process_status: processStatus } = req.body || {};
+  const allowedStatuses = ['pending', 'approved', 'denied'];
+  const allowedProcessStatuses = ['received', 'reviewing', 'interview', 'offer', 'completed'];
+  if (!allowedStatuses.includes(status) || !allowedProcessStatuses.includes(processStatus)) {
+    return res.status(400).json({ error: 'Choose a valid decision and process status.' });
+  }
+  const { data, error } = await db(req).from('project_applications')
+    .update({ status, process_status: processStatus, updated_at: new Date().toISOString() })
+    .eq('id', req.params.id)
+    .select('id,project_id,applicant_id,status,process_status,updated_at')
+    .maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Application not found.' });
+  broadcastLiveUpdate('applications');
+  res.json({ application: data });
+}));
+
+app.get('/api/notifications', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { data, error } = await db(req).from('notifications')
+    .select('id,title,message,kind,related_id,href,project_application_id,is_read,created_at')
+    .eq('user_id', req.session.user.id)
+    .order('created_at', { ascending: false })
+    .limit(30);
+  if (error) return res.status(400).json({ error: error.message });
+  res.json({ notifications: data || [] });
+}));
+
+app.patch('/api/notifications/:id/read', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { data, error } = await db(req).from('notifications')
+    .update({ is_read: true })
+    .eq('id', req.params.id)
+    .eq('user_id', req.session.user.id)
+    .select('id,is_read')
+    .maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Notification not found.' });
+  res.json({ notification: data });
+}));
+
+app.patch('/api/profile', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  if (['full_name', 'organization', 'country', 'timezone'].some((field) =>
+    body[field] !== undefined && typeof body[field] !== 'string')) {
+    return res.status(400).json({ error: 'Profile fields must be text values.' });
+  }
+  const fullName = typeof body.full_name === 'string' ? body.full_name.trim() : '';
+  const organization = typeof body.organization === 'string' ? body.organization.trim() : '';
+  const country = typeof body.country === 'string' ? body.country.trim() : '';
+  const timezone = typeof body.timezone === 'string' ? body.timezone.trim() : 'UTC';
+  if (!fullName || fullName.length > 160) return res.status(400).json({ error: 'Enter a name between 1 and 160 characters.' });
+  if (organization.length > 160 || country.length > 120 || timezone.length > 80) {
+    return res.status(400).json({ error: 'Organization, country, or time zone is longer than allowed.' });
+  }
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: timezone });
+  } catch {
+    return res.status(400).json({ error: 'Choose a valid time zone.' });
+  }
+  const preference = body.notification_preferences?.in_app;
+  if (typeof preference !== 'boolean') {
+    return res.status(400).json({ error: 'Choose whether to receive in-app notifications.' });
+  }
+  const { data, error } = await db(req).from('profiles').update({
+    full_name: fullName,
+    organization: organization || null,
+    country: country || null,
+    timezone,
+    notification_preferences: { in_app: preference, email: false }
+  }).eq('id', req.session.user.id)
+    .select('id,email,full_name,organization,country,timezone,notification_preferences,role,is_active,must_change_password')
+    .maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Your profile could not be found.' });
+  req.session.user = { ...req.session.user, ...data };
+  res.json({ profile: data });
+}));
+
+app.get('/api/saved-searches', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { data, error } = await db(req).from('saved_searches')
+    .select('id,name,filters,created_at,updated_at')
+    .eq('user_id', req.session.user.id)
+    .order('updated_at', { ascending: false });
+  if (error) return res.status(400).json({ error: error.message });
+  res.json({ saved_searches: data || [] });
+}));
+
+app.post('/api/saved-searches', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const supplied = req.body?.filters;
+  if (!name || name.length > 80) return res.status(400).json({ error: 'Name this search (up to 80 characters).' });
+  if (!supplied || typeof supplied !== 'object' || Array.isArray(supplied)) {
+    return res.status(400).json({ error: 'Search filters are invalid.' });
+  }
+  const allowedFields = new Set([
+    'q', 'record_type', 'primary_category', 'church_status', 'country', 'sector',
+    'fit', 'status', 'comboni_projects', 'case_relevant', 'ist_relevant', 'sort'
+  ]);
+  const filters = {};
+  for (const [key, value] of Object.entries(supplied)) {
+    if (!allowedFields.has(key) || typeof value !== 'string' || value.length > 200) {
+      return res.status(400).json({ error: 'One or more search filters are invalid.' });
+    }
+    if (value) filters[key] = value;
+  }
+  const { data, error } = await db(req).from('saved_searches').insert({
+    user_id: req.session.user.id,
+    name,
+    filters
+  }).select('id,name,filters,created_at,updated_at').single();
+  if (error?.code === '23505') return res.status(409).json({ error: 'You already have a saved search with that name.' });
+  if (error) return res.status(400).json({ error: error.message });
+  res.status(201).json({ saved_search: data });
+}));
+
+app.delete('/api/saved-searches/:id', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { data, error } = await db(req).from('saved_searches').delete()
+    .eq('id', req.params.id)
+    .eq('user_id', req.session.user.id)
+    .select('id')
+    .maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Saved search not found.' });
+  res.json({ deleted: true });
+}));
+
+app.get('/api/projects/:id/milestones', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { data: project, error: projectError } = await db(req).from('project_ideas')
+    .select('id,created_by,is_published').eq('id', req.params.id).maybeSingle();
+  if (projectError) return res.status(400).json({ error: projectError.message });
+  if (!project) return res.status(404).json({ error: 'Project not found.' });
+  const { data, error } = await db(req).from('project_milestones')
+    .select('id,project_id,title,description,due_date,status,position,created_at,updated_at')
+    .eq('project_id', project.id).order('position').order('due_date');
+  if (error) return res.status(400).json({ error: error.message });
+  if (!adminClient) return res.status(503).json({ error: 'Project funding totals are unavailable without service-role configuration.' });
+  const { data: pledges, error: pledgeError } = await adminClient.from('fundraising_pledges')
+    .select('amount,currency,status').eq('project_id', project.id);
+  if (pledgeError) return res.status(400).json({ error: pledgeError.message });
+  const totals = {};
+  (pledges || []).filter((pledge) => pledge.status !== 'cancelled').forEach((pledge) => {
+    totals[pledge.currency] = (totals[pledge.currency] || 0) + Number(pledge.amount || 0);
+  });
+  res.json({
+    milestones: data || [],
+    can_manage: req.session.user.role === 'admin' || project.created_by === req.session.user.id,
+    pledge_totals: Object.entries(totals).map(([currency, amount]) => ({ currency, amount }))
+  });
+}));
+
+app.post('/api/projects/:id/milestones', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { data: project, error: projectError } = await db(req).from('project_ideas')
+    .select('id,created_by').eq('id', req.params.id).maybeSingle();
+  if (projectError) return res.status(400).json({ error: projectError.message });
+  if (!project) return res.status(404).json({ error: 'Project not found.' });
+  if (req.session.user.role !== 'admin' && project.created_by !== req.session.user.id) {
+    return res.status(403).json({ error: 'Only the project owner or an administrator can manage milestones.' });
+  }
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+  const dueDate = typeof req.body?.due_date === 'string' && req.body.due_date ? req.body.due_date : null;
+  if (!title || title.length > 160) return res.status(400).json({ error: 'Milestone title must be between 1 and 160 characters.' });
+  if (description.length > 2000) return res.status(400).json({ error: 'Milestone description must be 2,000 characters or fewer.' });
+  if (dueDate && !isValidDateOnly(dueDate)) {
+    return res.status(400).json({ error: 'Enter a valid milestone due date.' });
+  }
+  const { data, error } = await db(req).from('project_milestones').insert({
+    project_id: project.id,
+    created_by: req.session.user.id,
+    title,
+    description,
+    due_date: dueDate
+  }).select('*').single();
+  if (error) return res.status(400).json({ error: error.message });
+  broadcastLiveUpdate('projects');
+  res.status(201).json({ milestone: data });
+}));
+
+app.patch('/api/projects/:id/milestones/:milestoneId', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { data: project, error: projectError } = await db(req).from('project_ideas')
+    .select('id,created_by').eq('id', req.params.id).maybeSingle();
+  if (projectError) return res.status(400).json({ error: projectError.message });
+  if (!project) return res.status(404).json({ error: 'Project not found.' });
+  if (req.session.user.role !== 'admin' && project.created_by !== req.session.user.id) {
+    return res.status(403).json({ error: 'Only the project owner or an administrator can manage milestones.' });
+  }
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+  const status = req.body?.status;
+  const dueDate = typeof req.body?.due_date === 'string' && req.body.due_date ? req.body.due_date : null;
+  if (!title || title.length > 160 || description.length > 2000) {
+    return res.status(400).json({ error: 'Enter a valid milestone title and description.' });
+  }
+  if (!['planned', 'in_progress', 'completed', 'blocked'].includes(status)) {
+    return res.status(400).json({ error: 'Choose a valid milestone status.' });
+  }
+  if (dueDate && !isValidDateOnly(dueDate)) {
+    return res.status(400).json({ error: 'Enter a valid milestone due date.' });
+  }
+  const { data, error } = await db(req).from('project_milestones').update({
+    title, description, status, due_date: dueDate,
+    completed_at: status === 'completed' ? new Date().toISOString() : null,
+    updated_at: new Date().toISOString()
+  }).eq('id', req.params.milestoneId).eq('project_id', project.id).select('*').maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Milestone not found.' });
+  broadcastLiveUpdate('projects');
+  res.json({ milestone: data });
+}));
+
+app.delete('/api/projects/:id/milestones/:milestoneId', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { data: project, error: projectError } = await db(req).from('project_ideas')
+    .select('id,created_by').eq('id', req.params.id).maybeSingle();
+  if (projectError) return res.status(400).json({ error: projectError.message });
+  if (!project) return res.status(404).json({ error: 'Project not found.' });
+  if (req.session.user.role !== 'admin' && project.created_by !== req.session.user.id) {
+    return res.status(403).json({ error: 'Only the project owner or an administrator can manage milestones.' });
+  }
+  const { data, error } = await db(req).from('project_milestones').delete()
+    .eq('id', req.params.milestoneId).eq('project_id', project.id).select('id').maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Milestone not found.' });
+  broadcastLiveUpdate('projects');
+  res.json({ deleted: true });
+}));
+
+app.get('/api/pledges', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { data, error } = await db(req).from('fundraising_pledges')
+    .select('id,project_id,created_by,donor_name,donor_email,amount,currency,status,note,created_at,updated_at')
+    .order('created_at', { ascending: false });
+  if (error) return res.status(400).json({ error: error.message });
+  const projectIds = [...new Set((data || []).map((pledge) => pledge.project_id))];
+  if (projectIds.length && !adminClient) return res.status(503).json({ error: 'Pledge project details require the Supabase service-role key.' });
+  const projectsResult = projectIds.length && adminClient
+    ? await adminClient.from('project_ideas').select('id,title').in('id', projectIds)
+    : { data: [], error: null };
+  if (projectsResult.error) return res.status(400).json({ error: projectsResult.error.message });
+  const titles = new Map((projectsResult.data || []).map((project) => [project.id, project.title]));
+  if (titles.size !== projectIds.length) {
+    return res.status(500).json({ error: 'Unable to resolve one or more pledge project names.' });
+  }
+  res.json({ pledges: (data || []).map((pledge) => ({
+    ...pledge,
+    project_title: titles.get(pledge.project_id)
+  })) });
+}));
+
+app.post('/api/pledges', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  if ((body.note !== undefined && typeof body.note !== 'string')
+    || (req.session.user.role === 'admin'
+      && ((body.donor_name !== undefined && typeof body.donor_name !== 'string')
+        || (body.donor_email !== undefined && typeof body.donor_email !== 'string')))) {
+    return res.status(400).json({ error: 'Pledge fields must use the expected text format.' });
+  }
+  const amount = Number(body.amount);
+  const currency = typeof body.currency === 'string' ? body.currency.trim().toUpperCase() : '';
+  const note = typeof body.note === 'string' ? body.note.trim() : '';
+  if (typeof body.project_id !== 'string' || !body.project_id) {
+    return res.status(400).json({ error: 'Choose a project for this pledge.' });
+  }
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 999999999999.99) {
+    return res.status(400).json({ error: 'Enter a pledge amount greater than zero.' });
+  }
+  if (!/^[A-Z]{3}$/.test(currency)) return res.status(400).json({ error: 'Enter a valid three-letter currency code.' });
+  if (note.length > 1000) return res.status(400).json({ error: 'Pledge notes must be 1,000 characters or fewer.' });
+  const { data: project, error: projectError } = await db(req).from('project_ideas')
+    .select('id,is_published').eq('id', body.project_id).maybeSingle();
+  if (projectError) return res.status(400).json({ error: projectError.message });
+  if (!project || (req.session.user.role !== 'admin' && !project.is_published)) {
+    return res.status(404).json({ error: 'Choose a project available for fundraising.' });
+  }
+
+  const isAdmin = req.session.user.role === 'admin';
+  const donorName = isAdmin && typeof body.donor_name === 'string'
+    ? body.donor_name.trim() : req.session.user.full_name || req.session.user.email;
+  const donorEmail = isAdmin && typeof body.donor_email === 'string'
+    ? body.donor_email.trim().toLowerCase() : req.session.user.email;
+  if (!donorName || donorName.length > 160 || donorEmail.length > 254
+    || (donorEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(donorEmail))) {
+    return res.status(400).json({ error: 'Enter a valid donor name and email address.' });
+  }
+  const allowedPledgeStatuses = ['pledged', 'confirmed', 'received', 'cancelled'];
+  if (isAdmin && body.status !== undefined && !allowedPledgeStatuses.includes(body.status)) {
+    return res.status(400).json({ error: 'Choose a valid initial pledge status.' });
+  }
+  const status = isAdmin ? body.status || 'pledged' : 'pledged';
+  const { data, error } = await db(req).from('fundraising_pledges').insert({
+    project_id: project.id,
+    created_by: req.session.user.id,
+    donor_name: donorName,
+    donor_email: donorEmail,
+    amount,
+    currency,
+    status,
+    note
+  }).select('*').single();
+  if (error) return res.status(400).json({ error: error.message });
+  broadcastLiveUpdate('pledges');
+  res.status(201).json({ pledge: data });
+}));
+
+app.patch('/api/admin/pledges/:id/status', requireRole('admin'), asyncRoute(async (req, res) => {
+  const status = req.body?.status;
+  if (!['pledged', 'confirmed', 'received', 'cancelled'].includes(status)) {
+    return res.status(400).json({ error: 'Choose a valid pledge status.' });
+  }
+  const { data, error } = await db(req).from('fundraising_pledges').update({
+    status, updated_at: new Date().toISOString()
+  }).eq('id', req.params.id).select('id,status,updated_at').maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Pledge not found.' });
+  broadcastLiveUpdate('pledges');
+  res.json({ pledge: data });
+}));
+
+app.get('/api/conversations', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ conversations: await loadConversationList(req) });
+}));
+
+app.post('/api/conversations', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  if (!adminClient) return res.status(503).json({ error: 'Messaging requires the Supabase service-role key.' });
+  const type = req.body?.type;
+  if (!['project', 'direct'].includes(type)) return res.status(400).json({ error: 'Choose a project thread or a private message.' });
+  const subjectInput = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
+  if (subjectInput.length > 120) return res.status(400).json({ error: 'Message subject must be 120 characters or fewer.' });
+
+  const userId = req.session.user.id;
+  let projectId = null;
+  let counterpartyId = null;
+  let subject = subjectInput;
+  let participantIds = [userId];
+  let existing = null;
+
+  if (type === 'project') {
+    const { data: project, error } = await db(req).from('project_ideas')
+      .select('id,title,created_by,is_published').eq('id', req.body?.project_id).maybeSingle();
+    if (error) return res.status(400).json({ error: error.message });
+    if (!project || (req.session.user.role !== 'admin' && !project.is_published && project.created_by !== userId)) {
+      return res.status(404).json({ error: 'Choose a project you are allowed to view.' });
+    }
+    projectId = project.id;
+    subject = project.title;
+    const { data: adminProfiles, error: adminError } = await adminClient.from('profiles')
+      .select('id').eq('role', 'admin').eq('is_active', true);
+    if (adminError) return res.status(400).json({ error: adminError.message });
+    participantIds.push(project.created_by, ...(adminProfiles || []).map((profile) => profile.id));
+    const { data: prior, error: priorError } = await adminClient.from('conversations')
+      .select('id').eq('type', 'project').eq('project_id', projectId).eq('created_by', userId).maybeSingle();
+    if (priorError) return res.status(400).json({ error: priorError.message });
+    existing = prior;
+  } else {
+    const recipientId = typeof req.body?.recipient_id === 'string' ? req.body.recipient_id : '';
+    const { data: recipient, error } = await adminClient.from('profiles')
+      .select('id,role,is_active').eq('id', recipientId).maybeSingle();
+    const expectedRole = req.session.user.role === 'admin' ? 'member' : 'admin';
+    if (error) return res.status(400).json({ error: error.message });
+    if (!recipient || !recipient.is_active || recipient.role !== expectedRole || recipient.id === userId) {
+      return res.status(400).json({ error: 'Choose an active recipient with the correct account role.' });
+    }
+    counterpartyId = recipient.id;
+    participantIds.push(counterpartyId);
+    subject = subject || 'Private conversation';
+    const { data: prior, error: priorError } = await adminClient.from('conversations')
+      .select('id').eq('type', 'direct').eq('created_by', userId).eq('counterparty_id', counterpartyId).maybeSingle();
+    if (priorError) return res.status(400).json({ error: priorError.message });
+    if (prior) {
+      existing = prior;
+    } else {
+      const { data: reverse, error: reverseError } = await adminClient.from('conversations')
+        .select('id').eq('type', 'direct').eq('created_by', counterpartyId).eq('counterparty_id', userId).maybeSingle();
+      if (reverseError) return res.status(400).json({ error: reverseError.message });
+      existing = reverse;
+    }
+  }
+
+  let conversation = existing;
+  if (!conversation) {
+    const { data, error } = await adminClient.from('conversations').insert({
+      type, project_id: projectId, counterparty_id: counterpartyId, subject, created_by: userId
+    }).select('id').single();
+    if (error) return res.status(400).json({ error: error.message });
+    conversation = data;
+  }
+  const participants = [...new Set(participantIds)].map((id) => ({
+    conversation_id: conversation.id, user_id: id
+  }));
+  const { error: participantError } = await adminClient.from('conversation_participants')
+    .upsert(participants, { onConflict: 'conversation_id,user_id', ignoreDuplicates: true });
+  if (participantError) {
+    if (!existing) {
+      const { error: cleanupError } = await adminClient.from('conversations').delete().eq('id', conversation.id);
+      if (cleanupError) {
+        console.error('Unable to clean up conversation after participant setup failed:', cleanupError.message);
+      }
+    }
+    return res.status(400).json({ error: participantError.message });
+  }
+  broadcastLiveUpdate('messages');
+  res.status(existing ? 200 : 201).json({ conversation_id: conversation.id });
+}));
+
+app.get('/api/conversations/:id/messages', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { data: membership, error: membershipError } = await db(req).from('conversation_participants')
+    .select('conversation_id').eq('conversation_id', req.params.id)
+    .eq('user_id', req.session.user.id).maybeSingle();
+  if (membershipError) return res.status(400).json({ error: membershipError.message });
+  if (!membership) return res.status(404).json({ error: 'Conversation not found.' });
+  const { data, error } = await db(req).from('messages')
+    .select('id,conversation_id,sender_id,body,created_at')
+    .eq('conversation_id', req.params.id).order('created_at').limit(200);
+  if (error) return res.status(400).json({ error: error.message });
+  const senderIds = [...new Set((data || []).map((message) => message.sender_id))];
+  const profilesResult = senderIds.length && adminClient
+    ? await adminClient.from('profiles').select('id,full_name,email').in('id', senderIds)
+    : { data: [], error: null };
+  if (profilesResult.error) return res.status(400).json({ error: profilesResult.error.message });
+  const namesById = new Map((profilesResult.data || []).map((profile) => [profile.id, profile.full_name || profile.email]));
+  res.json({ messages: (data || []).map((message) => ({
+    ...message,
+    sender_name: namesById.get(message.sender_id) || 'Member',
+    is_mine: message.sender_id === req.session.user.id
+  })) });
+}));
+
+app.patch('/api/conversations/:id/read', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const { data, error } = await db(req).from('conversation_participants').update({
+    last_read_at: new Date().toISOString()
+  }).eq('conversation_id', req.params.id).eq('user_id', req.session.user.id)
+    .select('conversation_id,last_read_at').maybeSingle();
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Conversation not found.' });
+  res.json({ read_at: data.last_read_at });
+}));
+
+app.post('/api/conversations/:id/messages', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+  if (!body || body.length > 4000) return res.status(400).json({ error: 'Message must be between 1 and 4,000 characters.' });
+  const { data: membership, error: membershipError } = await db(req).from('conversation_participants')
+    .select('conversation_id').eq('conversation_id', req.params.id)
+    .eq('user_id', req.session.user.id).maybeSingle();
+  if (membershipError) return res.status(400).json({ error: membershipError.message });
+  if (!membership) return res.status(404).json({ error: 'Conversation not found.' });
+  const { data, error } = await db(req).from('messages').insert({
+    conversation_id: req.params.id,
+    sender_id: req.session.user.id,
+    body
+  }).select('id,conversation_id,sender_id,body,created_at').single();
+  if (error) return res.status(400).json({ error: error.message });
+  broadcastLiveUpdate('messages');
+  res.status(201).json({ message: data });
+}));
+
 app.post('/api/admin/records/preview', requireRole('admin'), upload.single('file'), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'Choose a CSV or Excel file.' });
@@ -703,6 +1941,14 @@ app.post('/api/admin/records/import', requireRole('admin'), upload.single('file'
     return res.status(400).json({ error: error.message });
   }
   if (!records.length) return res.status(400).json({ error: 'The file does not contain any data rows.' });
+  const duplicateIds = records
+    .map((record) => record.id)
+    .filter((id, index, ids) => ids.indexOf(id) !== index);
+  if (duplicateIds.length) {
+    return res.status(400).json({
+      error: `Import contains duplicate record ID${duplicateIds.length === 1 ? '' : 's'}: ${[...new Set(duplicateIds)].join(', ')}.`
+    });
+  }
   const { error } = await adminClient.from('records').upsert(records, { onConflict: 'id' });
   if (error) return res.status(400).json({ error: `Import failed: ${error.message}` });
   res.json({ imported: records.length, message: `${records.length} records imported or updated.` });
@@ -715,7 +1961,12 @@ app.post('/api/admin/records', requireRole('admin'), asyncRoute(async (req, res)
   })();
   if (validationError) return res.status(400).json({ error: validationError });
   const { data, error } = await db(req).from('records').insert(record).select().single();
-  if (error) return res.status(400).json({ error: error.message });
+  if (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ error: `A funding record with ID "${record.id}" already exists. Edit that record or use a new ID.` });
+    }
+    return res.status(400).json({ error: error.message });
+  }
   res.status(201).json({ record: data });
 }));
 
@@ -740,19 +1991,116 @@ app.delete('/api/admin/records/:id', requireRole('admin'), asyncRoute(async (req
   res.json({ deleted: req.params.id });
 }));
 
+app.post('/api/admin/campaign-ads', requireRole('admin'), asyncRoute(async (req, res) => {
+  let campaign;
+  try { campaign = campaignAdFromInput(req.body, req.session.user.id); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
+  const { data, error } = await db(req).from('campaign_ads').insert(campaign).select().single();
+  if (isCampaignAdsTableUnavailable(error)) {
+    return res.status(503).json({ error: campaignAdsSchemaMessage() });
+  }
+  if (error) return res.status(400).json({ error: error.message });
+  broadcastCampaignAdsChanged();
+  res.status(201).json({ campaign: data });
+}));
+
+app.patch('/api/admin/campaign-ads/:id', requireRole('admin'), asyncRoute(async (req, res) => {
+  const published = req.body?.is_published;
+  if (typeof published !== 'boolean') return res.status(400).json({ error: 'Choose whether to publish this campaign.' });
+  const { data, error } = await db(req).from('campaign_ads')
+    .update({ is_published: published, updated_at: new Date().toISOString() })
+    .eq('id', req.params.id).select('id,is_published').maybeSingle();
+  if (isCampaignAdsTableUnavailable(error)) {
+    return res.status(503).json({ error: campaignAdsSchemaMessage() });
+  }
+  if (error) return res.status(400).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Campaign not found.' });
+  broadcastCampaignAdsChanged();
+  res.json({ campaign: data });
+}));
+
+app.delete('/api/admin/campaign-ads/:id', requireRole('admin'), asyncRoute(async (req, res) => {
+  const { error } = await db(req).from('campaign_ads').delete().eq('id', req.params.id);
+  if (isCampaignAdsTableUnavailable(error)) {
+    return res.status(503).json({ error: campaignAdsSchemaMessage() });
+  }
+  if (error) return res.status(400).json({ error: error.message });
+  broadcastCampaignAdsChanged();
+  res.json({ deleted: req.params.id });
+}));
+
+app.get('/api/campaign-ads/live', requireRole('member', 'admin'), asyncRoute(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const campaigns = await loadLiveCampaignAds(req);
+  res.json({ campaignAds: campaigns.campaignAds, available: campaigns.available });
+}));
+
+app.get('/api/campaign-ads/events', requireRole('member', 'admin'), (req, res) => {
+  req.session.save((error) => {
+    if (error) {
+      console.error('Unable to save session for campaign ad updates:', error.message);
+      return res.status(500).json({ error: 'Unable to start campaign updates. Please try again.' });
+    }
+    res.set({
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'X-Accel-Buffering': 'no'
+    });
+    res.flushHeaders();
+    res.write('retry: 3000\n\n');
+    res.write(`event: campaign-ads-connection\ndata: ${JSON.stringify({ connected: campaignAdsRealtimeConnected })}\n\n`);
+    campaignAdEventStreams.add(res);
+
+    const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 25000);
+    res.on('close', () => {
+      clearInterval(heartbeat);
+      campaignAdEventStreams.delete(res);
+    });
+  });
+});
+
+app.get('/api/live/events', requireRole('member', 'admin'), (req, res) => {
+  req.session.save((error) => {
+    if (error) {
+      console.error('Unable to save session for live updates:', error.message);
+      return res.status(500).json({ error: 'Unable to start live updates. Please try again.' });
+    }
+    res.set({
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'X-Accel-Buffering': 'no'
+    });
+    res.flushHeaders();
+    res.write('retry: 3000\n\n');
+    res.write(`event: live-connection\ndata: ${JSON.stringify({ connected: campaignAdsRealtimeConnected })}\n\n`);
+    liveUpdateEventStreams.add(res);
+
+    const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 25000);
+    res.on('close', () => {
+      clearInterval(heartbeat);
+      liveUpdateEventStreams.delete(res);
+    });
+  });
+});
+
 app.post('/api/admin/members/invite', requireRole('admin'), asyncRoute(async (req, res) => {
   if (!adminClient) return res.status(503).json({ error: 'Set SUPABASE_SERVICE_ROLE_KEY to invite members.' });
   const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     return res.status(400).json({ error: 'Enter a valid email address.' });
   }
-  const inviteOptions = { data: { role: 'member' } };
+  const fullName = typeof req.body.full_name === 'string' ? req.body.full_name.trim() : '';
+  if (fullName.length > 160) return res.status(400).json({ error: 'Name must be 160 characters or fewer.' });
+  const inviteOptions = { data: { role: 'member', full_name: fullName } };
   if (process.env.APP_URL) inviteOptions.redirectTo = new URL('/login', process.env.APP_URL).toString();
   const { data, error } = await adminClient.auth.admin.inviteUserByEmail(email, inviteOptions);
   if (error) return res.status(400).json({ error: error.message });
   const { error: profileError } = await adminClient.from('profiles').upsert({
     id: data.user.id,
     email,
+    full_name: fullName,
     role: 'member',
     is_active: true
   }, { onConflict: 'id', ignoreDuplicates: true });
@@ -760,7 +2108,61 @@ app.post('/api/admin/members/invite', requireRole('admin'), asyncRoute(async (re
     console.error('Invitation sent but member profile setup failed:', profileError.message);
     return res.status(500).json({ error: 'The invitation was sent, but the member profile could not be initialized.' });
   }
-  res.status(201).json({ message: `Invitation sent to ${email}.` });
+  const auditWarning = await writeAuditEvent(req.session.user.id, 'member_invited', 'profile', data.user.id);
+  res.status(201).json({
+    message: `Invitation sent to ${email}.`,
+    ...(auditWarning ? { warning: auditWarning } : {})
+  });
+}));
+
+app.post('/api/admin/members', requireRole('admin'), asyncRoute(async (req, res) => {
+  if (!adminClient) return res.status(503).json({ error: 'Set SUPABASE_SERVICE_ROLE_KEY to create member accounts.' });
+
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  const fullName = typeof req.body?.full_name === 'string' ? req.body.full_name.trim() : '';
+  if (fullName.length > 160) return res.status(400).json({ error: 'Name must be 160 characters or fewer.' });
+  const temporaryPassword = typeof req.body?.temporary_password === 'string' ? req.body.temporary_password : '';
+  if (temporaryPassword.length < 12 || temporaryPassword.length > 128) {
+    return res.status(400).json({ error: 'Temporary passwords must be between 12 and 128 characters.' });
+  }
+  if (temporaryPassword !== req.body?.confirm_temporary_password) {
+    return res.status(400).json({ error: 'Temporary passwords do not match.' });
+  }
+
+  const { data, error } = await adminClient.auth.admin.createUser({
+    email,
+    password: temporaryPassword,
+    email_confirm: true,
+    user_metadata: { full_name: fullName },
+    app_metadata: { comboni_admin_created_member: true }
+  });
+  if (error) return res.status(400).json({ error: error.message });
+
+  const { error: profileError } = await adminClient.from('profiles').upsert({
+    id: data.user.id,
+    email,
+    full_name: fullName,
+    role: 'member',
+    is_active: true,
+    must_change_password: true
+  }, { onConflict: 'id' });
+  if (profileError) {
+    const { error: cleanupError } = await adminClient.auth.admin.deleteUser(data.user.id);
+    if (cleanupError) {
+      console.error('Unable to clean up member after profile setup failed:', cleanupError.message);
+    }
+    console.error('Unable to initialize new member profile:', profileError.message);
+    return res.status(500).json({ error: 'The member account could not be activated. Please try again or contact the administrator.' });
+  }
+
+  const auditWarning = await writeAuditEvent(req.session.user.id, 'member_created', 'profile', data.user.id);
+  res.status(201).json({
+    message: `Member account created for ${email}. Share the temporary password securely; it must be changed at first sign-in.`,
+    ...(auditWarning ? { warning: auditWarning } : {})
+  });
 }));
 
 app.patch('/api/admin/members/:id', requireRole('admin'), asyncRoute(async (req, res) => {
@@ -774,7 +2176,8 @@ app.patch('/api/admin/members/:id', requireRole('admin'), asyncRoute(async (req,
     .eq('id', req.params.id).eq('role', 'member').select('id,email,is_active').maybeSingle();
   if (error) return res.status(400).json({ error: error.message });
   if (!data) return res.status(404).json({ error: 'Member not found.' });
-  res.json({ member: data });
+  const auditWarning = await writeAuditEvent(req.session.user.id, isActive ? 'member_activated' : 'member_deactivated', 'profile', data.id);
+  res.json({ member: data, ...(auditWarning ? { warning: auditWarning } : {}) });
 }));
 
 app.use((error, req, res, next) => {
@@ -799,7 +2202,78 @@ app.use((error, req, res, next) => {
   });
 });
 
+let realtimeChannel = null;
+let realtimeReconnectTimer = null;
+let realtimeRetryAttempt = 0;
+
+function scheduleRealtimeReconnect(status, error) {
+  setCampaignAdsRealtimeConnected(false);
+  if (realtimeReconnectTimer) return;
+  const delay = Math.min(30000, 1000 * (2 ** Math.min(realtimeRetryAttempt, 5)));
+  realtimeRetryAttempt += 1;
+  console.warn(`Supabase Realtime ${status}: ${error?.message || 'transport unavailable'}. Retrying in ${delay / 1000}s; live-update polling remains active.`);
+  realtimeReconnectTimer = setTimeout(() => {
+    realtimeReconnectTimer = null;
+    const previousChannel = realtimeChannel;
+    realtimeChannel = null;
+    if (!previousChannel) return connectRealtime();
+    adminClient.removeChannel(previousChannel)
+      .then(connectRealtime)
+      .catch((removeError) => {
+        console.warn(`Unable to remove the previous Realtime channel: ${removeError.message}`);
+        connectRealtime();
+      });
+  }, delay);
+}
+
+function connectRealtime() {
+  if (!adminClient) return;
+  const channel = adminClient.channel('comboni-live-updates')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'campaign_ads' }, () => {
+      broadcastCampaignAdsChanged();
+      broadcastLiveUpdate('campaigns');
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'project_ideas' }, () => {
+      broadcastLiveUpdate('projects');
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'project_applications' }, () => {
+      broadcastLiveUpdate('applications');
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => {
+      broadcastLiveUpdate('notifications');
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'project_milestones' }, () => {
+      broadcastLiveUpdate('projects');
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'fundraising_pledges' }, () => {
+      broadcastLiveUpdate('pledges');
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => {
+      broadcastLiveUpdate('messages');
+    });
+  realtimeChannel = channel;
+  channel.subscribe((status, error) => {
+    if (channel !== realtimeChannel) return;
+    if (status === 'SUBSCRIBED') {
+      realtimeRetryAttempt = 0;
+      setCampaignAdsRealtimeConnected(true);
+    } else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) {
+      scheduleRealtimeReconnect(status, error);
+    }
+  });
+}
+
 app.listen(port, () => {
   console.log(`Donors and Funding Opportunity listening on http://localhost:${port}`);
-  if (!supabaseReady) console.warn('Supabase is not configured; sign-in and funding records are unavailable.');
+  if (adminClient) {
+    connectRealtime();
+  } else {
+    console.warn('Supabase live subscriptions need a valid SUPABASE_SERVICE_ROLE_KEY; the browser will continue with polling.');
+  }
+  if (!supabaseReady) {
+    const missing = [];
+    if (!isConfiguredValue(process.env.SUPABASE_URL)) missing.push('SUPABASE_URL');
+    if (!supabaseApiKey) missing.push('SUPABASE_ANON_KEY or PUBLIC_KEY');
+    console.warn(`Supabase sign-in is disabled; set valid ${missing.join(' and ')} values.`);
+  }
 });

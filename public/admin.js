@@ -8,8 +8,15 @@
   let importPreview = null;
 
   async function responseJson(response) {
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || 'The request could not be completed.');
+    const contentType = response.headers.get('content-type') || '';
+    const result = contentType.includes('application/json')
+      ? await response.json().catch(() => ({}))
+      : {};
+    if (!response.ok) {
+      const message = result.error
+        || `The server returned an unexpected response (HTTP ${response.status}). Check the server logs and try again.`;
+      throw new Error(message);
+    }
     return result;
   }
 
@@ -212,6 +219,75 @@
     }
   });
 
+  const campaignForm = document.getElementById('campaign-form');
+  const campaignMessage = document.getElementById('campaign-message');
+  campaignForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = campaignForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    campaignMessage.hidden = true;
+    const values = Object.fromEntries(new FormData(campaignForm).entries());
+    values.is_published = campaignForm.elements.is_published.checked;
+    try {
+      await responseJson(await fetch('/api/admin/campaign-ads', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values)
+      }));
+      showMessage(campaignMessage, 'Campaign saved. It is visible immediately when published and within its schedule.');
+      window.setTimeout(() => window.location.reload(), 700);
+    } catch (error) {
+      showMessage(campaignMessage, error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  document.querySelectorAll('[data-toggle-campaign]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await responseJson(await fetch(`/api/admin/campaign-ads/${encodeURIComponent(button.dataset.campaignId)}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ is_published: button.dataset.toggleCampaign === 'publish' })
+        }));
+        window.location.reload();
+      } catch (error) { showMessage(campaignMessage, error.message, true); button.disabled = false; }
+    });
+  });
+  document.querySelectorAll('[data-delete-campaign]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      if (!window.confirm(`Delete campaign “${button.dataset.campaignTitle}”?`)) return;
+      button.disabled = true;
+      try {
+        await responseJson(await fetch(`/api/admin/campaign-ads/${encodeURIComponent(button.dataset.deleteCampaign)}`, { method: 'DELETE' }));
+        window.location.reload();
+      } catch (error) { showMessage(campaignMessage, error.message, true); button.disabled = false; }
+    });
+  });
+
+  const createMemberForm = document.getElementById('create-member-form');
+  const createMemberMessage = document.getElementById('create-member-message');
+  createMemberForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    createMemberMessage.hidden = true;
+    const button = createMemberForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      const values = Object.fromEntries(new FormData(createMemberForm).entries());
+      const result = await responseJson(await fetch('/api/admin/members', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(values)
+      }));
+      showMessage(createMemberMessage, [result.message, result.warning].filter(Boolean).join(' '), Boolean(result.warning));
+      createMemberForm.reset();
+      window.setTimeout(() => window.location.reload(), result.warning ? 3200 : 1200);
+    } catch (error) {
+      showMessage(createMemberMessage, error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   const inviteForm = document.getElementById('invite-form');
   const memberMessage = document.getElementById('member-message');
   inviteForm.addEventListener('submit', async (event) => {
@@ -223,12 +299,15 @@
       const response = await fetch('/api/admin/members/invite', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: inviteForm.elements.email.value.trim() })
+        body: JSON.stringify({
+          email: inviteForm.elements.email.value.trim(),
+          full_name: inviteForm.elements.full_name.value.trim()
+        })
       });
       const result = await responseJson(response);
-      showMessage(memberMessage, result.message);
+      showMessage(memberMessage, [result.message, result.warning].filter(Boolean).join(' '), Boolean(result.warning));
       inviteForm.reset();
-      window.setTimeout(() => window.location.reload(), 900);
+      window.setTimeout(() => window.location.reload(), result.warning ? 3200 : 900);
     } catch (error) {
       showMessage(memberMessage, error.message, true);
     } finally {
@@ -248,8 +327,13 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ is_active: isActive })
         });
-        await responseJson(response);
-        window.location.reload();
+        const result = await responseJson(response);
+        if (result.warning) {
+          showMessage(memberMessage, result.warning, true);
+          window.setTimeout(() => window.location.reload(), 1300);
+        } else {
+          window.location.reload();
+        }
       } catch (error) {
         showMessage(memberMessage, error.message, true);
         button.disabled = false;

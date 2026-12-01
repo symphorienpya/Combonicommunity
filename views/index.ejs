@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/platform.css">
   <script>window.FUNDING_PAGE = { filters: <%- JSON.stringify(filters).replace(/</g, '\\u003c') %> };</script>
+  <script src="/site.js" defer></script>
+  <script src="/notifications.js" defer></script>
   <script src="/funding.js" defer></script>
 </head>
 <body class="platform-page">
@@ -18,12 +20,17 @@
     <nav class="platform-nav" aria-label="Main navigation">
       <a href="/">Home</a>
       <a class="active" href="/funding">Find funding</a>
+      <a href="/projects">Projects</a>
+      <a href="/fundraising">Fundraising</a>
+      <a href="/messages">Messages</a>
       <a href="/deadlines">Deadlines</a>
       <a href="/favourites">Favourites</a>
+      <a href="/profile">Profile</a>
       <% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %>
     </nav>
     <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
   </header>
+  <%- include('partials/notifications') %>
   <main class="platform-main">
     <section class="funding-intro">
       <div>
@@ -54,6 +61,14 @@
         <label><span>Sort by</span><select name="sort"><option value="">Name</option><option value="fit" <%= filters.sort === 'fit' ? 'selected' : '' %>>Best fit</option><option value="deadline" <%= filters.sort === 'deadline' ? 'selected' : '' %>>Next deadline</option><option value="name" <%= filters.sort === 'name' ? 'selected' : '' %>>Name A–Z</option></select></label>
         <div class="filter-actions"><button class="button button-primary" type="submit">Search funding</button><a class="button button-outline" href="/funding">Clear filters</a></div>
       </form>
+      <div class="saved-search-controls" data-saved-searches>
+        <form id="saved-search-form" class="saved-search-form">
+          <label><span>Save these filters</span><input name="name" maxlength="80" required placeholder="e.g. Education grants in Kenya"></label>
+          <button class="button button-outline button-small" type="submit">Save search</button>
+        </form>
+        <p data-saved-search-message class="project-form-message" role="status" hidden></p>
+        <div data-saved-search-list class="saved-search-list" aria-live="polite"><span>Loading saved searches…</span></div>
+      </div>
     </section>
 
     <section class="results-section" aria-label="Funding results">

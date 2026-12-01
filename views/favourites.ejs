@@ -8,17 +8,20 @@
   <title>My favourites — Donors and Funding Opportunity</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/platform.css">
+  <script src="/site.js" defer></script>
+  <script src="/notifications.js" defer></script>
   <script src="/funding.js" defer></script>
 </head>
 <body class="platform-page">
   <header class="platform-header">
     <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
     <nav class="platform-nav" aria-label="Main navigation">
-      <a href="/">Home</a><a href="/funding">Find funding</a><a href="/deadlines">Deadlines</a><a class="active" href="/favourites">Favourites</a>
+      <a href="/">Home</a><a href="/funding">Find funding</a><a href="/projects">Projects</a><a href="/fundraising">Fundraising</a><a href="/messages">Messages</a><a href="/profile">Profile</a><a href="/deadlines">Deadlines</a><a class="active" href="/favourites">Favourites</a>
       <% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %>
     </nav>
     <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
   </header>
+  <%- include('partials/notifications') %>
   <main class="platform-main">
     <section class="page-intro"><div><p class="platform-eyebrow">MY FUNDING SHORTLIST</p><h1>Favourites</h1><p>Keep useful donors, awards and funding tools close at hand.</p></div><a class="button button-outline" href="/funding">Find more funding <span aria-hidden="true">↗</span></a></section>
     <% if (records.length) { %>

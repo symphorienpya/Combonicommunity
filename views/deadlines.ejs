@@ -8,6 +8,8 @@
   <title>Deadlines — Donors and Funding Opportunity</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/platform.css">
+  <script src="/site.js" defer></script>
+  <script src="/notifications.js" defer></script>
   <script>window.DEADLINE_PAGE = { events: <%- calendarEvents %> };</script>
   <script src="/deadlines.js" defer></script>
 </head>
@@ -15,11 +17,12 @@
   <header class="platform-header">
     <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
     <nav class="platform-nav" aria-label="Main navigation">
-      <a href="/">Home</a><a href="/funding">Find funding</a><a class="active" href="/deadlines">Deadlines</a><a href="/favourites">Favourites</a>
+      <a href="/">Home</a><a href="/funding">Find funding</a><a href="/projects">Projects</a><a href="/fundraising">Fundraising</a><a href="/messages">Messages</a><a href="/profile">Profile</a><a class="active" href="/deadlines">Deadlines</a><a href="/favourites">Favourites</a>
       <% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %>
     </nav>
     <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
   </header>
+  <%- include('partials/notifications') %>
   <main class="platform-main">
     <section class="page-intro"><div><p class="platform-eyebrow">FUNDING CYCLE TRACKER</p><h1>Deadlines</h1><p>Keep upcoming application dates and fellowship cycles in view.</p></div><span class="deadline-summary"><strong><%= deadlines.length %></strong> upcoming dated opportunities</span></section>
     <section class="deadline-panel">

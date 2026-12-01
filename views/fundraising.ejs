@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1F3864">
+  <meta name="description" content="Record and track project fundraising pledges.">
+  <title>Fundraising — Donors and Funding Opportunity</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/platform.css">
+  <script>window.FUNDRAISING_PAGE = { role: <%- JSON.stringify(user.role) %> };</script>
+  <script src="/site.js" defer></script>
+  <script src="/notifications.js" defer></script>
+  <script src="/fundraising.js" defer></script>
+</head>
+<body class="platform-page">
+  <header class="platform-header">
+    <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
+    <nav class="platform-nav" aria-label="Main navigation">
+      <a href="/">Home</a><a href="/funding">Find funding</a><a href="/projects">Projects</a>
+      <a class="active" href="/fundraising">Fundraising</a><a href="/messages">Messages</a><a href="/profile">Profile</a>
+      <% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %>
+    </nav>
+    <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
+  </header>
+  <%- include('partials/notifications') %>
+  <main class="platform-main">
+    <section class="page-intro"><div><p class="platform-eyebrow">PROJECT SUPPORT</p><h1>Fundraising and pledges</h1><p>Record commitments and follow their status. This page does not process payments or collect card or bank details.</p></div></section>
+    <section class="projects-panel">
+      <div class="projects-panel-heading"><div><h2><%= user.role === 'admin' ? 'Record a pledge' : 'Make a pledge' %></h2><p><%= user.role === 'admin' ? 'Record an offline commitment or donation and update its status.' : 'Record your own non-binding pledge for a published project.' %></p></div></div>
+      <% if (projects.length) { %>
+        <form class="account-form pledge-form" id="pledge-form">
+          <label><span>Project</span><select name="project_id" required><option value="">Choose a project</option><% projects.forEach(project => { %><option value="<%= project.id %>" <%= selectedProjectId === project.id ? 'selected' : '' %>><%= project.title %></option><% }) %></select></label>
+          <label><span>Amount</span><input name="amount" type="number" min="0.01" max="999999999999.99" step="0.01" required></label>
+          <label><span>Currency</span><select name="currency"><% ['USD','EUR','GBP','KES','UGX','CDF','ETB'].forEach(currency => { %><option value="<%= currency %>" <%= currency === 'USD' ? 'selected' : '' %>><%= currency %></option><% }) %></select></label>
+          <% if (user.role === 'admin') { %>
+            <label><span>Donor name</span><input name="donor_name" maxlength="160" required></label>
+            <label><span>Donor email (optional)</span><input name="donor_email" type="email" maxlength="254"></label>
+            <label><span>Initial status</span><select name="status"><% ['pledged','confirmed','received','cancelled'].forEach(status => { %><option value="<%= status %>"><%= status %></option><% }) %></select></label>
+          <% } %>
+          <label class="project-form-wide"><span>Note (optional)</span><textarea name="note" maxlength="1000" rows="3" placeholder="Context for the project team"></textarea></label>
+          <p class="fundraising-disclaimer">Pledge tracking only — no payment is taken or processed through this platform.</p>
+          <div class="project-form-actions"><button class="button button-primary" type="submit">Save pledge</button></div>
+          <p class="project-form-message" data-pledge-message role="status" hidden></p>
+        </form>
+      <% } else { %>
+        <div class="platform-empty compact-empty"><h3>No projects available</h3><p>Published projects will appear here when they are ready for fundraising.</p><a class="button button-outline button-small" href="/projects">Explore projects</a></div>
+      <% } %>
+    </section>
+    <section class="projects-panel">
+      <div class="projects-panel-heading"><div><h2><%= user.role === 'admin' ? 'All project pledges' : 'My pledges' %></h2><p>Update status as a commitment is confirmed, received, or cancelled.</p></div><span class="project-sync-status" data-pledge-sync-status aria-live="polite">Pledges are current</span></div>
+      <div class="pledge-list" data-pledge-list>
+        <% pledges.forEach(pledge => { %>
+          <article class="pledge-row" data-pledge-id="<%= pledge.id %>">
+            <div><strong><%= pledge.project_title %></strong><small><%= pledge.donor_name %><%= pledge.donor_email ? ` · ${pledge.donor_email}` : '' %></small><small>Recorded <%= new Date(pledge.created_at).toLocaleDateString('en') %><%= pledge.note ? ` · ${pledge.note}` : '' %></small></div>
+            <strong><%= pledge.currency %> <%= Number(pledge.amount).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></strong>
+            <% if (user.role === 'admin') { %>
+              <label class="pledge-status-control"><span>Status</span><select data-pledge-status="<%= pledge.id %>"><% ['pledged','confirmed','received','cancelled'].forEach(status => { %><option value="<%= status %>" <%= pledge.status === status ? 'selected' : '' %>><%= status %></option><% }) %></select></label>
+            <% } else { %><span class="pledge-status-badge <%= pledge.status %>"><%= pledge.status %></span><% } %>
+          </article>
+        <% }) %>
+        <% if (!pledges.length) { %><div class="platform-empty compact-empty" data-no-pledges><h3>No pledges recorded</h3><p>Your project support commitments will be listed here.</p></div><% } %>
+      </div>
+    </section>
+  </main>
+  <footer class="platform-footer">Donors and Funding Opportunity · Comboni Missionaries</footer>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -9,19 +9,68 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/platform.css">
   <script>window.ADMIN_PAGE = { records: <%- jsonRecords %>, fields: <%- JSON.stringify(recordFields) %> };</script>
+  <script src="/site.js" defer></script>
+  <script src="/notifications.js" defer></script>
   <script src="/admin.js" defer></script>
 </head>
 <body class="platform-page">
   <header class="platform-header">
     <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
-    <nav class="platform-nav" aria-label="Main navigation"><a href="/">Home</a><a href="/funding">Find funding</a><a href="/deadlines">Deadlines</a><a href="/favourites">Favourites</a><a class="active" href="/admin">Admin</a></nav>
+    <nav class="platform-nav" aria-label="Main navigation"><a href="/">Home</a><a href="/funding">Find funding</a><a href="/projects">Projects</a><a href="/fundraising">Fundraising</a><a href="/messages">Messages</a><a href="/deadlines">Deadlines</a><a href="/favourites">Favourites</a><a href="/profile">Profile</a><a class="active" href="/admin">Admin</a><a href="#campaign-ads">Advertising</a></nav>
     <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
   </header>
+  <%- include('partials/notifications') %>
   <main class="platform-main admin-main">
     <div class="admin-title-row">
       <div><p class="platform-eyebrow">PLATFORM MANAGEMENT</p><h1>Administrator workspace</h1><p>Maintain the funding directory and manage member access.</p></div>
-      <a class="button button-outline" href="/admin/records/export.csv">Export records CSV</a>
+      <div class="table-actions"><a class="button button-primary" href="#create-member-account">Create member account</a><a class="button button-outline" href="/admin/analytics/export.csv">Export analytics</a><a class="button button-outline" href="/admin/records/export.csv">Export records CSV</a></div>
     </div>
+
+    <section class="admin-section" id="analytics">
+      <div class="admin-section-heading"><div><h2>Platform overview</h2><p>Current member, project, application and fundraising activity.</p></div></div>
+      <div class="analytics-stat-grid">
+        <article><span>Active members</span><strong><%= analytics.activeMembers %></strong></article>
+        <article><span>Published projects</span><strong><%= analytics.publishedProjects %> / <%= analytics.totalProjects %></strong></article>
+        <article><span>Applications awaiting review</span><strong><%= analytics.pendingApplications %></strong><small><%= analytics.totalApplications %> total applications</small></article>
+        <article><span>Non-cancelled pledges</span><strong><%= analytics.totalPledges %></strong></article>
+      </div>
+      <div class="analytics-detail-grid">
+        <div class="analytics-detail-panel">
+          <h3>Pledge totals by currency</h3>
+          <% const pledgeCurrencies = Object.entries(analytics.pledgeTotalsByCurrency); %>
+          <% if (pledgeCurrencies.length) { %>
+            <ul class="analytics-currency-list"><% pledgeCurrencies.forEach(([currency, amount]) => { %><li><span><%= currency %></span><strong><%= amount.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) %></strong></li><% }) %></ul>
+          <% } else { %><p>No pledges have been recorded.</p><% } %>
+          <p class="analytics-note">Totals are grouped by currency; no currency conversion is applied.</p>
+        </div>
+        <div class="analytics-detail-panel">
+          <h3>Project stages</h3>
+          <% const projectStages = Object.entries(analytics.projectStageCounts); %>
+          <% if (projectStages.length) { %>
+            <ul class="analytics-currency-list"><% projectStages.forEach(([stage, count]) => { %><li><span><%= stage %></span><strong><%= count %></strong></li><% }) %></ul>
+          <% } else { %><p>No projects have been created.</p><% } %>
+        </div>
+        <div class="analytics-detail-panel">
+          <h3>Application decisions</h3>
+          <% const applicationStatusesForReport = Object.entries(analytics.applicationsByStatus); %>
+          <% if (applicationStatusesForReport.length) { %>
+            <ul class="analytics-currency-list"><% applicationStatusesForReport.forEach(([status, count]) => { %><li><span><%= status %></span><strong><%= count %></strong></li><% }) %></ul>
+          <% } else { %><p>No applications have been submitted.</p><% } %>
+        </div>
+      </div>
+      <div class="analytics-detail-panel audit-panel">
+        <div class="admin-section-heading"><div><h3>Recent audit history</h3><p>Records show actions and changed field names, not private message or pledge contents.</p></div></div>
+        <div class="admin-table-wrap"><table class="admin-table">
+          <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Record</th><th>Changed fields</th></tr></thead>
+          <tbody>
+            <% analytics.recentAuditLogs.forEach(log => { %>
+              <tr><td><%= new Date(log.created_at).toLocaleString('en') %></td><td><%= log.actor_name %></td><td><%= log.action %></td><td><%= log.entity_type %><%= log.entity_id ? ` · ${log.entity_id}` : '' %></td><td><%= (log.details?.changed_fields || []).join(', ') || '—' %></td></tr>
+            <% }) %>
+            <% if (!analytics.recentAuditLogs.length) { %><tr><td colspan="5">No audit activity has been recorded yet.</td></tr><% } %>
+          </tbody>
+        </table></div>
+      </div>
+    </section>
 
     <section class="admin-section" id="record-editor">
       <div class="admin-section-heading"><div><h2 data-editor-title>Add a funding record</h2><p>Create or update one record. Required CSV fields follow the database column names.</p></div><button class="button button-outline button-small" id="new-record" type="button">New record</button></div>
@@ -96,15 +145,48 @@
       </div>
     </section>
 
-    <section class="admin-section">
-      <div class="admin-section-heading"><div><h2>Members and invitations</h2><p><%= members.length %> accounts · invite and deactivate member access</p></div></div>
-      <form class="invite-form" id="invite-form"><input name="email" type="email" required placeholder="member@example.org" aria-label="Member email address"><button class="button button-primary" type="submit">Invite member</button></form>
-      <p class="admin-message" id="member-message" role="status" hidden></p>
+    <section class="admin-section" id="campaign-ads">
+      <div class="admin-section-heading"><div><h2>Campaign advertising</h2><p>Publish internal Comboni fundraising campaigns or external donor and funder promotions to all active members.</p></div></div>
+      <% if (!campaignAdsAvailable) { %><p class="admin-message error" role="alert">Campaign advertising is unavailable because its Supabase table is missing from the schema cache. Run <code>supabase/schema.sql</code> in the Supabase SQL Editor, then reload the schema cache. Member account management remains available.</p><% } %>
+      <form class="admin-form" id="campaign-form">
+        <label><span>Campaign type *</span><select name="campaign_type" required><option value="internal">Internal Comboni campaign</option><option value="external">External donor / funder</option></select></label>
+        <label><span>Campaign title *</span><input name="title" maxlength="140" required placeholder="Support clean water in Uganda"></label>
+        <label class="wide"><span>Campaign message</span><input name="message" maxlength="600" placeholder="A concise, clear call to action"></label>
+        <label><span>Image URL</span><input name="image_url" type="url" placeholder="https://…"></label>
+        <label><span>Destination URL</span><input name="target_url" type="url" placeholder="https://…"></label>
+        <label><span>Button label</span><input name="cta_label" maxlength="40" value="Learn more"></label>
+        <label><span>Start date and time</span><input name="starts_at" type="datetime-local"></label>
+        <label><span>End date and time</span><input name="ends_at" type="datetime-local"></label>
+        <div class="admin-checks full"><label><input type="checkbox" name="is_published"> Publish now for all active members</label></div>
+        <div class="admin-form-actions"><button class="button button-primary" type="submit">Save campaign</button></div>
+      </form>
+      <p class="admin-message" id="campaign-message" role="status" hidden></p>
+      <div class="admin-table-wrap" style="margin-top:16px"><table class="admin-table"><thead><tr><th>Campaign</th><th>Type</th><th>Schedule</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        <% campaignAds.forEach(ad => { %><tr><td><strong><%= ad.title %></strong><br><small><%= ad.message || '—' %></small></td><td><%= ad.campaign_type === 'internal' ? 'Internal' : 'External' %></td><td><%= new Date(ad.starts_at).toLocaleDateString('en') %><%= ad.ends_at ? ` – ${new Date(ad.ends_at).toLocaleDateString('en')}` : '' %></td><td><span class="member-status <%= ad.is_published ? '' : 'inactive' %>"><%= ad.is_published ? 'Published' : 'Draft' %></span></td><td><div class="table-actions"><button class="button button-outline" type="button" data-toggle-campaign="<%= ad.is_published ? 'unpublish' : 'publish' %>" data-campaign-id="<%= ad.id %>"><%= ad.is_published ? 'Unpublish' : 'Publish' %></button><button class="button button-outline" type="button" data-delete-campaign="<%= ad.id %>" data-campaign-title="<%= ad.title %>">Delete</button></div></td></tr><% }) %>
+        <% if (!campaignAds.length) { %><tr><td colspan="5">No campaigns have been created.</td></tr><% } %>
+      </tbody></table></div>
+    </section>
+
+    <section class="admin-section" id="create-member-account">
+      <div class="admin-section-heading"><div><h2>Create a member account</h2><p>Set a temporary password and share it securely. Members must change it before accessing their dashboard.</p></div></div>
+      <form class="admin-form member-create-form" id="create-member-form">
+        <label><span>Member full name</span><input name="full_name" maxlength="160" autocomplete="name" placeholder="Full name"></label>
+        <label><span>Email address *</span><input name="email" type="email" maxlength="254" autocomplete="email" required placeholder="member@example.org"></label>
+        <label><span>Temporary password *</span><input name="temporary_password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+        <label><span>Confirm temporary password *</span><input name="confirm_temporary_password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+        <div class="admin-form-actions"><button class="button button-primary" type="submit">Create member account</button></div>
+      </form>
+      <p class="admin-message" id="create-member-message" role="status" hidden></p>
+      <details class="member-invite-details">
+        <summary>Send an email invitation instead</summary>
+        <form class="invite-form" id="invite-form"><input name="full_name" maxlength="160" placeholder="Member name (optional)" aria-label="Member name"><input name="email" type="email" required placeholder="member@example.org" aria-label="Member email address"><button class="button button-outline" type="submit">Send invitation</button></form>
+        <p class="admin-message" id="member-message" role="status" hidden></p>
+      </details>
       <div class="admin-table-wrap" style="margin-top:16px"><table class="admin-table">
-        <thead><tr><th>Member</th><th>Email</th><th>Role</th><th>Status</th><th>Joined</th><th>Action</th></tr></thead>
+        <thead><tr><th>Account</th><th>Email</th><th>Role</th><th>Status</th><th>Joined</th><th>Action</th></tr></thead>
         <tbody id="member-list">
-          <% members.forEach(member => { %>
-            <tr data-member-row data-member-id="<%= member.id %>"><td><strong><%= member.full_name || '—' %></strong></td><td><%= member.email %></td><td><%= member.role %></td><td><span class="member-status <%= member.is_active ? (member.invitation_pending ? 'pending' : '') : 'inactive' %>"><%= member.is_active ? (member.invitation_pending ? 'Invitation pending' : 'Active') : 'Inactive' %></span></td><td><%= new Date(member.created_at).toLocaleDateString('en') %></td><td><% if (member.role === 'member') { %><button class="button button-outline" type="button" data-toggle-member="<%= member.is_active ? 'deactivate' : 'activate' %>" data-member-id="<%= member.id %>"><%= member.is_active ? 'Deactivate' : 'Reactivate' %></button><% } else { %><span>—</span><% } %></td></tr>
+          <% members.forEach(member => { const status = !member.is_active ? 'Inactive' : member.must_change_password ? 'Password change required' : member.invitation_pending ? 'Invitation pending' : 'Active'; %>
+            <tr data-member-row data-member-id="<%= member.id %>"><td><strong><%= member.full_name || '—' %></strong></td><td><%= member.email %></td><td><%= member.role %></td><td><span class="member-status <%= !member.is_active ? 'inactive' : member.must_change_password || member.invitation_pending ? 'pending' : '' %>"><%= status %></span></td><td><%= new Date(member.created_at).toLocaleDateString('en') %></td><td><% if (member.role === 'member') { %><button class="button button-outline" type="button" data-toggle-member="<%= member.is_active ? 'deactivate' : 'activate' %>" data-member-id="<%= member.id %>"><%= member.is_active ? 'Deactivate' : 'Reactivate' %></button><% } else { %><span>—</span><% } %></td></tr>
           <% }) %>
         </tbody>
       </table></div>

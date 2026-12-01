@@ -1,0 +1,43 @@
+<%
+const initialCampaignAds = Array.isArray(campaignAds) ? campaignAds : [];
+const featuredCampaign = initialCampaignAds[0] || null;
+const isSafeCampaignUrl = (value) => typeof value === 'string' && /^https?:\/\//i.test(value);
+%>
+<% if (campaignAdsAvailable === false) { %><p class="campaign-schema-warning" role="status">Campaign advertising is temporarily unavailable. Please contact an administrator.</p><% } %>
+<section class="campaign-ad-banner-wrap" data-campaign-ad-banner-wrap aria-label="Featured project campaign" <%= featuredCampaign ? '' : 'hidden' %>>
+  <div data-campaign-ad-banner>
+    <% if (featuredCampaign) { %>
+      <article class="campaign-ad-banner">
+        <div class="campaign-ad-banner-art">
+          <% if (isSafeCampaignUrl(featuredCampaign.image_url)) { %><img src="<%= featuredCampaign.image_url %>" alt="" loading="lazy"><% } else { %><span aria-hidden="true">✳</span><% } %>
+        </div>
+        <div class="campaign-ad-banner-copy">
+          <span class="campaign-ad-label"><%= featuredCampaign.campaign_type === 'external' ? 'Sponsored partner' : 'Featured Comboni campaign' %></span>
+          <h2><%= featuredCampaign.title %></h2>
+          <p><%= featuredCampaign.message %></p>
+          <% if (isSafeCampaignUrl(featuredCampaign.target_url)) { %><a class="button button-primary button-small" href="<%= featuredCampaign.target_url %>" target="_blank" rel="noopener noreferrer"><%= featuredCampaign.cta_label %> <span aria-hidden="true">↗</span></a><% } %>
+        </div>
+      </article>
+    <% } %>
+  </div>
+</section>
+
+<section class="campaign-ad-feed-wrap" id="campaign-feed" data-campaign-ad-feed-wrap aria-label="Project campaigns and partner promotions" <%= initialCampaignAds.length ? '' : 'hidden' %>>
+  <div class="campaign-ad-feed-heading">
+    <div><p class="platform-eyebrow">PROJECT CAMPAIGNS</p><h2>Support work that matters</h2></div>
+    <span class="campaign-ad-live-status" data-campaign-ad-live-status aria-live="polite">Checking live updates…</span>
+  </div>
+  <div class="campaign-ad-feed" data-campaign-ad-feed>
+    <% initialCampaignAds.forEach(ad => { %>
+      <article class="campaign-ad-card">
+        <% if (isSafeCampaignUrl(ad.image_url)) { %><img src="<%= ad.image_url %>" alt="" loading="lazy"><% } %>
+        <div class="campaign-ad-card-copy">
+          <span class="campaign-ad-label"><%= ad.campaign_type === 'external' ? 'Sponsored partner' : 'Comboni campaign' %></span>
+          <h3><%= ad.title %></h3>
+          <p><%= ad.message %></p>
+          <% if (isSafeCampaignUrl(ad.target_url)) { %><a class="button button-primary button-small" href="<%= ad.target_url %>" target="_blank" rel="noopener noreferrer"><%= ad.cta_label %> <span aria-hidden="true">↗</span></a><% } %>
+        </div>
+      </article>
+    <% }) %>
+  </div>
+</section>

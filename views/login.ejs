@@ -11,6 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
+  <script src="/site.js" defer></script>
   <script>window.AUTH_PAGE = { configured: <%= supabaseConfigured %>, forcePasswordChange: <%= forcePasswordChange %>, user: <%- JSON.stringify(user).replace(/</g, '\\u003c') %> };</script>
   <script src="/auth.js" defer></script>
 </head>
@@ -56,6 +57,10 @@
           <label class="auth-field">
             <span data-password-label>Password</span>
             <span class="password-control"><input name="password" type="password" autocomplete="current-password" placeholder="Enter your password" minlength="8" required><button type="button" class="password-toggle" data-toggle-password aria-label="Show password">Show</button></span>
+          </label>
+          <label class="auth-field" data-confirm-password-field hidden>
+            <span>Confirm password</span>
+            <span class="password-control"><input name="confirm_password" type="password" autocomplete="new-password" placeholder="Enter your password again" minlength="8"><button type="button" class="password-toggle" data-toggle-password aria-label="Show password">Show</button></span>
           </label>
           <button class="button button-primary auth-submit" type="submit" <%= supabaseConfigured ? '' : 'disabled' %>><span data-submit-label>Sign in</span><span aria-hidden="true">↗</span></button>
         </form>

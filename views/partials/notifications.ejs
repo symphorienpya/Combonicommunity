@@ -1,0 +1,17 @@
+<div class="notification-center" data-notifications>
+  <button class="notification-trigger" type="button" aria-expanded="false" aria-controls="notification-panel" aria-label="Notifications">
+    <span aria-hidden="true">♢</span>
+    <span>Notifications</span>
+    <span class="notification-count" data-notification-count hidden>0</span>
+  </button>
+  <section class="notification-panel" id="notification-panel" data-notification-panel hidden aria-label="Recent notifications">
+    <div class="notification-panel-heading">
+      <div><strong>Notifications</strong><small data-notification-status>Checking for updates…</small></div>
+      <button type="button" class="notification-close" data-notification-close aria-label="Close notifications">×</button>
+    </div>
+    <div class="notification-list" data-notification-list aria-live="polite">
+      <p class="notification-empty">Loading notifications…</p>
+    </div>
+  </section>
+  <div class="notification-toast" data-notification-toast role="status" aria-live="polite"></div>
+</div>

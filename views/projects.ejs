@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1F3864">
+  <link rel="icon" type="image/jpeg" href="/logo_comboni.jpeg">
+  <title>Project board — Donors and Funding Opportunity</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/platform.css">
+  <script>window.PROJECT_PAGE = { role: <%- JSON.stringify(user.role) %>, userId: <%- JSON.stringify(user.id) %> };</script>
+  <script src="/site.js" defer></script>
+  <script src="/notifications.js" defer></script>
+  <script src="/projects.js" defer></script>
+</head>
+<body class="platform-page">
+  <% const projectApplications = typeof applications !== 'undefined' && Array.isArray(applications) ? applications : []; %>
+  <header class="platform-header">
+    <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
+    <nav class="platform-nav" aria-label="Main navigation">
+      <a href="/">Home</a><a href="/funding">Find funding</a><a class="active" href="/projects">Projects</a><a href="/fundraising">Fundraising</a><a href="/messages">Messages</a><a href="/profile">Profile</a><a href="/dashboard">Dashboard</a>
+      <% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %>
+    </nav>
+    <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
+  </header>
+  <%- include('partials/notifications') %>
+  <main class="platform-main projects-main">
+    <section class="projects-hero">
+      <div>
+        <p class="platform-eyebrow"><%= user.role === 'admin' ? 'PROJECT MANAGEMENT' : 'COMBONI PROJECTS' %></p>
+        <h1><%= user.role === 'admin' ? 'Projects and applications' : 'Ideas into impact.' %></h1>
+        <p><%= user.role === 'admin' ? 'Publish project ideas and guide each member application through its review.' : 'Explore published initiatives and apply to support work that matters.' %></p>
+      </div>
+      <div class="projects-hero-stat"><strong><%= projects.filter(project => project.is_published).length %></strong><span>published projects</span></div>
+    </section>
+
+    <section class="projects-panel" id="submit-project">
+        <div class="projects-panel-heading"><div><p class="platform-eyebrow"><%= user.role === 'admin' ? 'CREATE A PROJECT' : 'SHARE AN IDEA' %></p><h2><%= user.role === 'admin' ? 'Add a project to the board' : 'Submit a project for publication' %></h2><p><%= user.role === 'admin' ? 'New projects start unpublished. Publish them when members can apply.' : 'An administrator reviews project ideas before making them available for applications.' %></p></div></div>
+        <form class="project-form" id="project-create-form">
+          <label><span>Project title *</span><input name="title" maxlength="200" required></label>
+          <label><span>Country *</span><input name="country" maxlength="120" required></label>
+          <label><span>Community or province</span><input name="community_or_province" maxlength="160"></label>
+          <label><span>Sector *</span><select name="sector" required><option value="">Select a sector</option><% sectors.forEach(sector => { %><option value="<%= sector %>"><%= sector %></option><% }) %></select></label>
+          <label><span>Focus area</span><select name="primary_category"><option value="">Select a focus area</option><% categories.forEach(category => { %><option value="<%= category %>"><%= category %></option><% }) %></select></label>
+          <label><span>Church preference</span><select name="church_preference"><% churchPreferences.forEach(preference => { %><option value="<%= preference %>"><%= preference %></option><% }) %></select></label>
+          <label><span>Estimated budget (USD)</span><input name="budget_usd" type="number" min="0" step="0.01"></label>
+          <label class="project-form-wide"><span>Project description</span><textarea name="description" maxlength="5000" rows="4"></textarea></label>
+          <div class="project-form-actions"><button class="button button-primary" type="submit">Submit project idea</button></div>
+          <p class="project-form-message" data-project-form-message role="status" hidden></p>
+        </form>
+    </section>
+
+    <section class="projects-panel" id="project-list">
+      <div class="projects-panel-heading">
+        <div><p class="platform-eyebrow"><%= user.role === 'admin' ? 'PROJECT REGISTER' : 'OPEN FOR APPLICATIONS' %></p><h2><%= user.role === 'admin' ? 'Project ideas' : 'Published projects' %></h2></div>
+        <span class="project-sync-status" data-project-sync-status aria-live="polite">Connecting to live updates…</span>
+        <form class="project-filters" method="get" action="/projects">
+          <select name="country" aria-label="Filter by country"><option value="">All countries</option><% countries.forEach(country => { %><option value="<%= country %>" <%= filters.country === country ? 'selected' : '' %>><%= country %></option><% }) %></select>
+          <select name="sector" aria-label="Filter by sector"><option value="">All sectors</option><% sectors.forEach(sector => { %><option value="<%= sector %>" <%= filters.sector === sector ? 'selected' : '' %>><%= sector %></option><% }) %></select>
+          <select name="stage" aria-label="Filter by stage"><option value="">All stages</option><% stages.forEach(stage => { %><option value="<%= stage %>" <%= filters.stage === stage ? 'selected' : '' %>><%= stage %></option><% }) %></select>
+          <button class="button button-outline button-small" type="submit">Filter</button>
+        </form>
+      </div>
+      <div class="project-card-grid" data-project-list>
+        <% projects.forEach(project => { %>
+          <article class="project-card" data-project-card="<%= project.id %>">
+            <div class="project-card-top">
+              <span class="project-publish-badge <%= project.is_published ? 'published' : '' %>"><%= project.is_published ? 'Published' : 'Draft · admin only' %></span>
+              <span class="project-stage"><%= project.stage %></span>
+            </div>
+            <h3><a href="/projects?project_id=<%= encodeURIComponent(project.id) %>"><%= project.title %></a></h3>
+            <p class="project-location"><%= project.country %><%= project.community_or_province ? ` · ${project.community_or_province}` : '' %> · <%= project.sector %></p>
+            <p class="project-description"><%= project.description || 'No description provided.' %></p>
+            <div class="project-card-meta"><span><%= project.primary_category || 'General focus' %></span><span><%= project.church_preference %></span><% if (project.budget_usd !== null && project.budget_usd !== '') { %><span>Budget: $<%= Number(project.budget_usd).toLocaleString('en') %></span><% } %></div>
+            <% if (user.role === 'admin' || project.is_published) { %><a class="project-support-link" href="/fundraising?project_id=<%= encodeURIComponent(project.id) %>">View pledge tracker ↗</a><% } %>
+
+            <% if (user.role === 'admin') { %>
+              <div class="project-card-footer">
+                <span><%= project.application_count %> application<%= project.application_count === 1 ? '' : 's' %></span>
+                <button class="button <%= project.is_published ? 'button-outline' : 'button-primary' %> button-small" type="button" data-project-publish="<%= project.id %>" data-published="<%= project.is_published %>"><%= project.is_published ? 'Unpublish' : 'Publish project' %></button>
+              </div>
+            <% } else if (project.application) { %>
+              <div class="project-card-footer project-application-state">
+                <span class="application-status-badge <%= project.application.status %>"><%= project.application.status.replace('_', ' ') %></span>
+                <span>Process: <%= project.application.process_status.replace('_', ' ') %></span>
+              </div>
+            <% } else if (project.canApply) { %>
+              <div class="project-card-footer">
+                <button class="button button-primary button-small" type="button" data-open-application="<%= project.id %>" aria-expanded="false">Apply to project</button>
+              </div>
+              <form class="project-application-form" data-project-application="<%= project.id %>" hidden>
+                <label><span>Message to the project team (optional)</span><textarea name="message" maxlength="2000" rows="3" placeholder="Briefly introduce your interest and experience"></textarea></label>
+                <div class="project-form-actions"><button class="button button-primary button-small" type="submit">Submit application</button><button class="button button-outline button-small" type="button" data-cancel-application>Cancel</button></div>
+                <p class="project-form-message" data-application-message role="status" hidden></p>
+              </form>
+            <% } else if (!project.is_published) { %>
+              <div class="project-card-footer"><span class="project-review-note">Awaiting administrator review</span></div>
+            <% } %>
+          </article>
+        <% }) %>
+      </div>
+      <% if (!projects.length) { %><div class="platform-empty"><span aria-hidden="true">✳</span><h3>No projects to show yet</h3><p><%= user.role === 'admin' ? 'Member-submitted project ideas will appear here.' : 'Published projects will appear here when available.' %></p></div><% } %>
+    </section>
+
+    <% if (selectedProject) { %>
+      <section class="projects-panel" id="project-details">
+        <div class="projects-panel-heading"><div><p class="platform-eyebrow">PROJECT DETAILS</p><h2><%= selectedProject.title %></h2></div><a class="button button-outline button-small" href="/projects">Close details</a></div>
+        <p class="project-description"><%= selectedProject.description || 'No description provided.' %></p>
+        <% if (matches.length) { %><h3 class="project-matches-title">Potential funders for this idea</h3><div class="project-match-list"><% matches.forEach(match => { %><a href="/records/<%= encodeURIComponent(match.id) %>"><strong><%= match.name %></strong><span><%= match.primary_category %> · <%= match.fit || 'Not rated' %></span></a><% }) %></div><% } %>
+        <% if (selectedProject.canEdit) { %>
+          <details class="project-edit-details">
+            <summary>Edit project and delivery targets</summary>
+            <form class="account-form project-update-form" data-update-project="<%= selectedProject.id %>">
+              <label><span>Project title</span><input name="title" maxlength="200" value="<%= selectedProject.title %>" required></label>
+              <label><span>Country</span><input name="country" maxlength="120" value="<%= selectedProject.country %>" required></label>
+              <label><span>Community or province</span><input name="community_or_province" maxlength="160" value="<%= selectedProject.community_or_province || '' %>"></label>
+              <label><span>Sector</span><select name="sector"><% sectors.forEach(sector => { %><option value="<%= sector %>" <%= selectedProject.sector === sector ? 'selected' : '' %>><%= sector %></option><% }) %></select></label>
+              <label><span>Focus area</span><select name="primary_category"><option value="">General</option><% categories.forEach(category => { %><option value="<%= category %>" <%= selectedProject.primary_category === category ? 'selected' : '' %>><%= category %></option><% }) %></select></label>
+              <label><span>Church preference</span><select name="church_preference"><% churchPreferences.forEach(preference => { %><option value="<%= preference %>" <%= selectedProject.church_preference === preference ? 'selected' : '' %>><%= preference %></option><% }) %></select></label>
+              <label><span>Project stage</span><select name="stage"><% stages.forEach(stage => { %><option value="<%= stage %>" <%= selectedProject.stage === stage ? 'selected' : '' %>><%= stage %></option><% }) %></select></label>
+              <label><span>Budget (USD)</span><input name="budget_usd" type="number" min="0" step="0.01" value="<%= selectedProject.budget_usd ?? '' %>"></label>
+              <label><span>Funding secured (USD)</span><input name="funding_secured_usd" type="number" min="0" step="0.01" value="<%= selectedProject.funding_secured_usd || 0 %>"></label>
+              <label><span>Beneficiaries</span><input name="beneficiaries" type="number" min="0" step="1" value="<%= selectedProject.beneficiaries ?? '' %>"></label>
+              <label class="project-form-wide"><span>Description</span><textarea name="description" maxlength="5000" rows="3"><%= selectedProject.description || '' %></textarea></label>
+              <div class="project-form-actions"><button class="button button-primary button-small" type="submit">Save project</button></div>
+              <p class="project-form-message" data-project-update-message role="status" hidden></p>
+            </form>
+          </details>
+        <% } %>
+      </section>
+      <section class="projects-panel" id="project-progress">
+        <div class="projects-panel-heading"><div><p class="platform-eyebrow">PROJECT DELIVERY</p><h2>Milestones and progress</h2><p data-project-funding-progress>Loading pledge totals…</p></div><a class="button button-outline button-small" href="/fundraising?project_id=<%= encodeURIComponent(selectedProject.id) %>">Open pledge tracker</a></div>
+        <div class="milestone-list" data-project-milestones="<%= selectedProject.id %>" data-can-manage="<%= selectedProject.canManageMilestones %>"><p class="platform-empty compact-empty">Loading milestones…</p></div>
+        <% if (selectedProject.canManageMilestones) { %>
+          <form class="account-form milestone-create-form" data-create-milestone>
+            <label><span>Milestone title</span><input name="title" maxlength="160" required></label>
+            <label><span>Due date</span><input name="due_date" type="date"></label>
+            <label class="project-form-wide"><span>Description</span><textarea name="description" maxlength="2000" rows="2"></textarea></label>
+            <div class="project-form-actions"><button class="button button-primary button-small" type="submit">Add milestone</button></div>
+            <p class="project-form-message" data-milestone-message role="status" hidden></p>
+          </form>
+        <% } %>
+      </section>
+    <% } %>
+
+    <% if (user.role === 'admin') { %>
+      <section class="projects-panel" id="applications">
+        <div class="projects-panel-heading"><div><p class="platform-eyebrow">REVIEW QUEUE</p><h2>Project applications</h2><p>New submissions arrive live. Update both the decision and the process stage.</p></div><span class="project-queue-count" data-application-count><%= projectApplications.length %></span></div>
+        <div class="application-list" data-application-list>
+          <% projectApplications.forEach(application => { %>
+            <article class="application-card" data-application-card="<%= application.id %>">
+              <div class="application-card-copy">
+                <div class="application-card-heading"><strong><%= application.applicant?.full_name || application.applicant?.email || 'Member' %></strong><span><%= application.applicant?.email || '' %></span></div>
+                <h3><%= application.project_title %></h3>
+                <p><%= application.message || 'No accompanying message.' %></p>
+                <small>Submitted <%= new Date(application.created_at).toLocaleString('en') %></small>
+              </div>
+              <form class="application-review-form" data-review-application="<%= application.id %>">
+                <label><span>Decision</span><select name="status"><% applicationStatuses.forEach(status => { %><option value="<%= status %>" <%= application.status === status ? 'selected' : '' %>><%= status.replace('_', ' ') %></option><% }) %></select></label>
+                <label><span>Process status</span><select name="process_status"><% processStatuses.forEach(status => { %><option value="<%= status %>" <%= application.process_status === status ? 'selected' : '' %>><%= status.replace('_', ' ') %></option><% }) %></select></label>
+                <button class="button button-primary button-small" type="submit">Save review</button>
+                <p class="project-form-message" data-review-message role="status" hidden></p>
+              </form>
+            </article>
+          <% }) %>
+        </div>
+        <% if (!projectApplications.length) { %><div class="platform-empty compact-empty" data-no-applications><h3>No applications yet</h3><p>Applications to published projects will arrive here.</p></div><% } %>
+      </section>
+    <% } else { %>
+      <section class="projects-panel" id="my-applications">
+        <div class="projects-panel-heading"><div><p class="platform-eyebrow">YOUR PROGRESS</p><h2>My project applications</h2><p>Track decisions and the latest process stage.</p></div></div>
+        <div class="member-application-list" data-member-applications>
+          <% projectApplications.forEach(application => { %>
+            <article class="member-application-row" data-member-application="<%= application.id %>">
+              <div><strong><%= application.project_title %></strong><small>Applied <%= new Date(application.created_at).toLocaleDateString('en') %></small></div>
+              <span class="application-status-badge <%= application.status %>"><%= application.status.replace('_', ' ') %></span>
+              <span class="application-process-badge"><%= application.process_status.replace('_', ' ') %></span>
+            </article>
+          <% }) %>
+        </div>
+        <% if (!projectApplications.length) { %><div class="platform-empty compact-empty" data-no-member-applications><h3>No applications yet</h3><p>Apply to a published project to see your progress here.</p></div><% } %>
+      </section>
+    <% } %>
+  </main>
+  <footer class="platform-footer">Donors and Funding Opportunity · Comboni Missionaries</footer>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

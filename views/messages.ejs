@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1F3864">
+  <meta name="description" content="Private project and member conversations.">
+  <title>Messages — Donors and Funding Opportunity</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/platform.css">
+  <script>window.MESSAGE_PAGE = { userId: <%- JSON.stringify(user.id) %>, role: <%- JSON.stringify(user.role) %> };</script>
+  <script src="/site.js" defer></script>
+  <script src="/notifications.js" defer></script>
+  <script src="/messages.js" defer></script>
+</head>
+<body class="platform-page">
+  <header class="platform-header">
+    <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
+    <nav class="platform-nav" aria-label="Main navigation">
+      <a href="/">Home</a><a href="/funding">Find funding</a><a href="/projects">Projects</a>
+      <a href="/fundraising">Fundraising</a><a class="active" href="/messages">Messages</a><a href="/profile">Profile</a>
+      <% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %>
+    </nav>
+    <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
+  </header>
+  <%- include('partials/notifications') %>
+  <main class="platform-main">
+    <section class="page-intro"><div><p class="platform-eyebrow">PRIVATE COMMUNICATIONS</p><h1>Messages</h1><p>Keep project conversations and administrator messages in one secure place.</p></div></section>
+    <section class="projects-panel message-compose-panel">
+      <div class="projects-panel-heading"><div><h2>Start a conversation</h2><p>Only invited participants can read a conversation.</p></div></div>
+      <form class="account-form message-compose" id="new-conversation-form">
+        <label><span>Conversation type</span><select name="type" id="conversation-type"><option value="project">Project thread</option><option value="direct">Private message</option></select></label>
+        <label data-project-field><span>Project</span><select name="project_id"><option value="">Choose a project</option><% projects.forEach(project => { %><option value="<%= project.id %>"><%= project.title %></option><% }) %></select></label>
+        <label data-contact-field hidden><span><%= user.role === 'admin' ? 'Member' : 'Administrator' %></span><select name="recipient_id"><option value="">Choose a contact</option><% contacts.forEach(contact => { %><option value="<%= contact.id %>"><%= contact.full_name || contact.email %> · <%= contact.email %></option><% }) %></select></label>
+        <label data-subject-field hidden><span>Subject (optional)</span><input name="subject" maxlength="120" placeholder="How can we help?"></label>
+        <div class="project-form-actions"><button class="button button-primary" type="submit">Open conversation</button></div>
+        <p class="project-form-message" data-compose-message role="status" hidden></p>
+      </form>
+    </section>
+    <section class="messages-workspace">
+      <aside class="projects-panel conversation-sidebar" aria-label="Conversation list">
+        <div class="projects-panel-heading"><div><h2>Your conversations</h2><p data-message-sync-status aria-live="polite">Loading conversations…</p></div></div>
+        <div data-conversation-list class="conversation-list"><p class="platform-empty compact-empty">Loading conversations…</p></div>
+      </aside>
+      <section class="projects-panel conversation-panel" aria-label="Selected conversation">
+        <div class="projects-panel-heading"><div><h2 data-selected-conversation-title>Select a conversation</h2><p data-selected-conversation-participants>Messages are private to the participants.</p></div></div>
+        <div class="message-list" data-message-list aria-live="polite"><p class="platform-empty compact-empty">Choose a conversation to view messages.</p></div>
+        <form class="message-send-form" data-message-form hidden>
+          <label for="message-body">Write a message</label>
+          <textarea id="message-body" name="body" maxlength="4000" rows="3" required placeholder="Write a respectful, project-related message"></textarea>
+          <div class="project-form-actions"><span data-message-count>0 / 4,000</span><button class="button button-primary" type="submit">Send message</button></div>
+          <p class="project-form-message" data-message-error role="status" hidden></p>
+        </form>
+      </section>
+    </section>
+  </main>
+  <footer class="platform-footer">Donors and Funding Opportunity · Comboni Missionaries</footer>
+</body>
+</html>

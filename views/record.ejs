@@ -8,15 +8,18 @@
   <title><%= record.name %> — Donors and Funding Opportunity</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/platform.css">
+  <script src="/site.js" defer></script>
+  <script src="/notifications.js" defer></script>
   <script src="/funding.js" defer></script>
   <script src="/record.js" defer></script>
 </head>
 <body class="platform-page">
   <header class="platform-header">
     <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
-    <nav class="platform-nav" aria-label="Main navigation"><a href="/">Home</a><a class="active" href="/funding">Find funding</a><a href="/deadlines">Deadlines</a><a href="/favourites">Favourites</a><% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %></nav>
+    <nav class="platform-nav" aria-label="Main navigation"><a href="/">Home</a><a class="active" href="/funding">Find funding</a><a href="/projects">Projects</a><a href="/fundraising">Fundraising</a><a href="/messages">Messages</a><a href="/profile">Profile</a><a href="/deadlines">Deadlines</a><a href="/favourites">Favourites</a><% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %></nav>
     <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
   </header>
+  <%- include('partials/notifications') %>
   <main class="platform-main record-detail-main">
     <a class="back-link" href="/funding">← Back to funding results</a>
     <section class="record-detail-heading">

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1F3864">
+  <meta name="description" content="Manage your Comboni Connect profile and account security.">
+  <title>My profile — Donors and Funding Opportunity</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/platform.css">
+  <script src="/site.js" defer></script>
+  <script src="/notifications.js" defer></script>
+  <script src="/profile.js" defer></script>
+</head>
+<body class="platform-page">
+  <header class="platform-header">
+    <a class="platform-brand" href="/"><img class="platform-brand-mark" src="/logo_comboni.jpeg" alt=""><span><strong>Donors and Funding Opportunity</strong><small>COMBONI MISSIONARIES</small></span></a>
+    <nav class="platform-nav" aria-label="Main navigation">
+      <a href="/">Home</a><a href="/funding">Find funding</a><a href="/projects">Projects</a>
+      <a href="/fundraising">Fundraising</a><a href="/messages">Messages</a><a class="active" href="/profile">Profile</a>
+      <% if (user.role === 'admin') { %><a href="/admin">Admin</a><% } %>
+    </nav>
+    <div class="platform-user"><span><%= user.full_name || user.email %></span><button class="button button-outline button-small" id="logout-button" type="button">Sign out</button></div>
+  </header>
+  <%- include('partials/notifications') %>
+  <main class="platform-main">
+    <section class="page-intro"><div><p class="platform-eyebrow">ACCOUNT SETTINGS</p><h1>My profile</h1><p>Keep your contact details and security up to date.</p></div></section>
+    <section class="projects-panel account-panel">
+      <div class="projects-panel-heading"><div><h2>Personal details</h2><p>Your email and platform role are managed by the administrator.</p></div></div>
+      <form class="account-form" id="profile-form">
+        <label><span>Full name</span><input name="full_name" value="<%= user.full_name || '' %>" maxlength="160" autocomplete="name" required></label>
+        <label><span>Email address</span><input type="email" value="<%= user.email %>" readonly aria-readonly="true"></label>
+        <label><span>Organization</span><input name="organization" value="<%= user.organization || '' %>" maxlength="160" autocomplete="organization"></label>
+        <label><span>Country</span><input name="country" value="<%= user.country || '' %>" maxlength="120" autocomplete="country-name"></label>
+        <label><span>Time zone</span><input name="timezone" list="timezone-options" value="<%= user.timezone || 'UTC' %>" maxlength="80" required>
+          <datalist id="timezone-options"><% ['UTC','Africa/Kampala','Africa/Nairobi','Africa/Khartoum','Africa/Cairo','Europe/Rome','Europe/London','America/New_York','America/Los_Angeles','Asia/Kolkata'].forEach(zone => { %><option value="<%= zone %>"><% }) %></datalist>
+        </label>
+        <label class="account-check"><input type="checkbox" name="in_app_notifications" <%= user.notification_preferences?.in_app !== false ? 'checked' : '' %>><span>Receive in-app notifications</span></label>
+        <div class="project-form-actions"><button class="button button-primary" type="submit">Save profile</button></div>
+        <p class="project-form-message" id="profile-message" role="status" hidden></p>
+      </form>
+    </section>
+    <section class="projects-panel account-panel">
+      <div class="projects-panel-heading"><div><h2>Change password</h2><p>Use a unique password with at least 12 characters.</p></div></div>
+      <form class="account-form" id="password-form">
+        <label><span>Current password</span><input name="current_password" type="password" autocomplete="current-password" minlength="12" required></label>
+        <label><span>New password</span><input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <label><span>Confirm new password</span><input name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <div class="project-form-actions"><button class="button button-primary" type="submit">Update password</button></div>
+        <p class="project-form-message" id="password-message" role="status" hidden></p>
+      </form>
+    </section>
+    <section class="projects-panel account-panel security-note">
+      <h2>Account security</h2>
+      <p>Your role is <strong><%= user.role %></strong>. Contact an administrator if your account details or access need to change. Never share your password or pledge information with someone you do not trust.</p>
+    </section>
+  </main>
+  <footer class="platform-footer">Donors and Funding Opportunity · Comboni Missionaries</footer>
+</body>
+</html>
